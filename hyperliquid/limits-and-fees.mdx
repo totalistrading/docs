@@ -133,20 +133,23 @@ same time.
 | Per IP address | 64 at once on each server, across every key and session it sends |
 | Maker commands | 4 at once per maker on each server for quotes, cancels, collateral reductions and self-funded transactions, and 4 more for confirms |
 | Over one of these limits | The request waits up to 0.5 seconds (0.25 seconds for a maker command), then returns `429 RATE_LIMITED` with `Retry-After: 1`. |
-| Behind your own maker commands | A quote or cancel that waits more than 2 seconds behind your other commands returns a `503` with `Retry-After`. Nothing changed. A confirm waits up to 8 seconds instead, so one that arrives before its deadline isn't lost to the wait. |
+| Behind your own maker commands | A quote or cancel that waits more than 2 seconds behind your other commands returns a `503` with `Retry-After`. Nothing changed. A confirm is judged when it arrives: one that arrives before its deadline waits up to 8 seconds behind them and still counts. The wait never extends the deadline. |
 | While Totalis is busy | A caller holding a large share of the venue's database connections while others wait gets `429 RATE_LIMITED` at once. While the venue is saturated, any request can get a `503` with `Retry-After: 1` at once. |
 
 ### Back off
 
-A `429` means slow down. A `503` means Totalis is busy or a dependency is behind. Both carry `Retry-After` in
-seconds, and nothing changed.
+A `429` means slow down. A `503` usually means Totalis is busy or a dependency is behind, and can also mean an
+action is switched off: read `error.code`, and resend only when `error.retry` is `BACKOFF`
+([Errors](/hyperliquid/errors#codes)). Both carry `Retry-After` in seconds, and nothing changed.
 
 - Wait at least `Retry-After`, plus up to a second at random so your clients don't resend together. If the
   error repeats, double the wait each time, up to about 10 seconds.
-- Resend the same request with the same `Idempotency-Key`. Don't send more requests while you're being
-  refused: a client that resends faster on errors keeps itself refused.
+- Resend the same request. On a route that takes an `Idempotency-Key`, send the same key. Confirm and cancel
+  take none: resend the same body, and a repeat returns the stored answer. Don't send more requests while
+  you're being refused: a client that resends faster on errors keeps itself refused.
 - Pull many quotes with one [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes) request,
-  not one request per quote.
+  not one request per quote. It leaves any quote whose acceptance awaits your answer: confirm or decline those
+  before their deadline.
 - A confirm has a 2 second deadline. Resend one that got a `503` only while its deadline hasn't passed.
 - The SDK does this by default ([Retries](/hyperliquid/sdk/resume-and-retry#retries)).
 
