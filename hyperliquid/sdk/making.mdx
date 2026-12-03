@@ -16,9 +16,22 @@ sends those itself and pays the gas in HYPE. Set up your maker first
 import { createMaker, type CashoutPosition, type CashoutRfq } from "@totalis/hip4-client/maker";
 import { privateKeyToAccount } from "viem/accounts";
 
-// Your model: what you pay, in atomic USDC, to buy back the position at `position.legState`, or undefined to pass.
-// Price a cash-out in the Market making guide has the rules. This placeholder never bids.
-const buyBackPrice = async (_rfq: CashoutRfq, _position: CashoutPosition): Promise<bigint | undefined> => undefined;
+// Your model, the one you quote entries with: one chance to win per leg, in parts per million, from bids at a depth
+// sized to the payout. 1_000_000n for a leg already won, 0n for a lost one. Return undefined to pass: stale data, a
+// fractional or pruned leg, legs that move together, or results you can't confirm match `position.legState`.
+const legChances = async (_rfq: CashoutRfq, _position: CashoutPosition): Promise<readonly bigint[] | undefined> =>
+  undefined;
+
+// What you pay to buy the position back, in atomic USDC: 5% under fair value, capped at 95% of the net stake.
+const buyBackPrice = async (rfq: CashoutRfq, position: CashoutPosition): Promise<bigint | undefined> => {
+  const chances = await legChances(rfq, position);
+  if (chances === undefined || chances.length !== rfq.legs.length || chances.includes(0n)) return undefined;
+  const fair = chances.reduce((value, chance) => (value * chance) / 1_000_000n, BigInt(rfq.payout));
+  const bid = (fair * 95n) / 100n;
+  const cap = (BigInt(rfq.net_stake) * 95n) / 100n;
+  const price = bid < cap ? bid : cap;
+  return price > 0n ? price : undefined;
+};
 
 const maker = createMaker({
   environment: "production",
@@ -49,9 +62,10 @@ process.once("SIGINT", async () => {
 ```
 
 The SDK confirms every accept of a price this bot published. The entry price is a placeholder
-([Price entries](/hyperliquid/guides/market-making#price-entries)), and the bot bids on no cash-out until you write
-`buyBackPrice` ([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). Totalis sends a cash-out
-RFQ only to the maker that backs the position, so its owner gets an offer only if you bid. `legState` makes the SDK
+([Price entries](/hyperliquid/guides/market-making#price-entries)). The bot skips cash-outs until you implement
+`legChances`. Set the discount and cap to your model's uncertainty
+([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). Totalis sends a cash-out RFQ only to the
+maker that backs the position, so its owner gets an offer only if you bid. `legState` makes the SDK
 sign the sale only at the leg state you read: if a leg's result changes before the sale executes, the vault
 refuses it. `examples/node-bot.mjs` in the package is a fuller version.
 
