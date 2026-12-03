@@ -25,8 +25,9 @@ const legChances = async (_rfq: CashoutRfq, _position: CashoutPosition): Promise
 // What you pay to buy the position back, in atomic USDC: 5% under fair value, capped at 95% of the net stake.
 const buyBackPrice = async (rfq: CashoutRfq, position: CashoutPosition): Promise<bigint | undefined> => {
   const chances = await legChances(rfq, position);
-  if (chances === undefined || chances.length !== rfq.legs.length || chances.includes(0n)) return undefined;
-  const fair = chances.reduce((value, chance) => (value * chance) / 1_000_000n, BigInt(rfq.payout));
+  if (chances?.length !== rfq.legs.length || chances.some((c) => c <= 0n || c > 1_000_000n)) return undefined;
+  const product = chances.reduce((value, chance) => value * chance, BigInt(rfq.payout));
+  const fair = product / 1_000_000n ** BigInt(chances.length);
   const bid = (fair * 95n) / 100n;
   const cap = (BigInt(rfq.net_stake) * 95n) / 100n;
   const price = bid < cap ? bid : cap;
