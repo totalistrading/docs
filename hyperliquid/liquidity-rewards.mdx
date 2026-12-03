@@ -5,15 +5,13 @@ icon: 'gift'
 description: 'Daily rewards for competitive quotes and fills on Totalis RFQs.'
 ---
 
-The Totalis RFQ Rewards program begins December 2, 2026 at 00:00 UTC.
-
 Makers earn daily rewards on Totalis RFQs. Scores and payouts are in the [Totalis API](https://docs.monarch.fast/totalis-api).
 
 ## Summary
 
 | Item | Rule |
 | --- | --- |
-| Pool | One pool per UTC day: 30% quote pool, 70% fill pool |
+| Daily pool | One pool per UTC day: 30% quote pool, 70% fill pool |
 | Quote points | 1 point per scored RFQ, shared over time by the top 3 live quotes within 5% of the best payout. The first 5 s are weighted higher. |
 | Fill points | Earned by the maker of each filled quote; a larger stake or a higher multiplier earns more |
 | Fill pool cap | A maker's fill pool reward is capped at 50% of their net stake filled that day |
@@ -26,6 +24,7 @@ Makers earn daily rewards on Totalis RFQs. Scores and payouts are in the [Totali
 - **Net stake:** the stake less the Totalis entry fee.
 - **Payout:** what the position pays if every leg wins.
 - **Day:** a UTC day. A fill counts on the UTC day of its acceptance.
+- **Daily pool:** 10% of the day's scored net stake, up to $1,000.
 
 ## Scored RFQs
 
@@ -37,7 +36,7 @@ An entry RFQ is scored when it was filled and:
 At the RFQ Time, from Hyperliquid order books (YES and NO books combined):
 
 - every leg mid is between 3¢ and 97¢ inclusive;
-- every leg's spread at $500 of depth (average buy price minus average sell price) is 5¢ or less;
+- every leg's spread at $500 of depth (average buy price − average sell price) is 5¢ or less;
 - the fair multiplier, 1 ÷ product of leg mids, is 1,000 or less.
 
 ## Quote Points
@@ -46,12 +45,12 @@ Each scored RFQ is worth 1 quote point, earned over the time from the RFQ Time u
 
 ```text
 At each moment from the RFQ Time until the fill:
-  gap          = (best payout - your payout) / best payout
-  price score  = (1 - gap / 5%)^2, or 0 when the gap is 5% or more
-  share        = your price score / sum of the top 3 price scores
-  weight       = 1.5 - t / 10 s for the first 5 s, then 1
+  gap          = (best payout − your payout) ÷ best payout
+  price score  = (1 − gap ÷ 5%)², or 0 when the gap is 5% or more
+  share        = your price score ÷ sum of the top 3 price scores, or 0 outside the top 3
+  weight       = 1.5 − t ÷ 10 s for the first 5 s, then 1
 
-quote points = sum of (weight * share) / sum of weight
+quote points = Σ (weight × share) ÷ Σ weight
 ```
 
 - `t` is the time from the RFQ Time. The best payout is the highest live payout at that moment.
@@ -63,7 +62,7 @@ quote points = sum of (weight * share) / sum of weight
 ## Fill Points
 
 ```text
-fill points = sqrt(net stake * (payout - net stake))
+fill points = √(net stake × (payout − net stake))
 ```
 
 The maker of the filled quote earns fill points.
@@ -77,10 +76,10 @@ Related-wallet churn, wash trading and circular volume are reviewed daily, and l
 ## Honour Multiplier
 
 ```text
-decline rate = misses / max(accepted quotes, 20), over the trailing 7 UTC days
+decline rate = misses ÷ max(accepted quotes, 20), over the trailing 7 UTC days
 
 multiplier   = 1                           at a rate of 3% or less
-             = 1 - (rate - 3%) / 17%       above 3%
+             = 1 − (rate − 3%) ÷ 17%       above 3%
              = 0                           at 20% or more
 ```
 
@@ -120,8 +119,8 @@ Your points are the sum over the day's scored RFQs.
 
 ```text
 daily payout =
-    quote pool * (multiplier * quote points) / sum of (multiplier * quote points) across makers
-  + fill pool  * (multiplier * fill points)  / sum of (multiplier * fill points) across makers
+    quote pool × (multiplier × quote points) ÷ sum of (multiplier × quote points) across makers
+  + fill pool  × (multiplier × fill points)  ÷ sum of (multiplier × fill points) across makers
 ```
 
 - A pool with no points is not paid.
@@ -130,15 +129,15 @@ daily payout =
 ### Fill pool cap
 
 ```text
-fill pool cap = 50% * your net stake filled that day
+fill pool cap = 50% × your net stake filled that day
 ```
 
 - Your net stake filled is the sum of net stakes on the day's scored RFQs that you filled.
-- If your fill pool reward is above your cap, you're paid your cap. The excess goes to makers below their caps, pro rata by multiplier times fill points. This repeats until no maker is above their cap.
+- If your fill pool reward is above your cap, you're paid your cap. The excess goes to makers below their caps, pro rata by multiplier × fill points. This repeats until no maker is above their cap.
 - If every maker reaches their cap, the rest of the fill pool is not paid.
 - The quote pool is not capped.
 
-Example: a $700 fill pool. A filled $200 of net stake and B filled $2,000. Before the cap, A would get $350 and B $350. A's cap is $100, so A gets $100 and the $250 excess goes to B, who gets $600, within B's $1,000 cap.
+Example: a $700 fill pool. A filled $200 of net stake and B filled $10,000. Before the cap, A would get $350 and B $350. A's cap is $100, so A gets $100 and the $250 excess goes to B, who gets $600.
 
 ## Claim
 
@@ -148,3 +147,26 @@ To claim, sign in with your maker wallet and claim from your wallet's page:
 
 - Rewards are paid in USDC on HyperEVM to your maker wallet.
 - Rewards not claimed within 60 days expire.
+
+### Claim delegate
+
+Your Totalis maker wallet can set one delegate to claim and manage API keys for it. Payouts still go to your Totalis maker wallet.
+
+Set it on your wallet page, or send this from your Totalis maker wallet on HyperEVM:
+
+```ts
+import { encodeFunctionData, parseAbi } from 'viem';
+
+const tx = {
+  chainId: 999,
+  to: '0xb192ece649520bfd10891937b477013271d46d90', // Monarch claim router
+  data: encodeFunctionData({
+    abi: parseAbi(['function setClaimDelegate(address delegate)']),
+    functionName: 'setClaimDelegate',
+    args: [delegate],
+  }),
+  value: 0n,
+};
+```
+
+[Monarch claim router on HyperEVMScan ↗](https://hyperevmscan.io/address/0xb192ece649520bfd10891937b477013271d46d90#writeProxyContract)
