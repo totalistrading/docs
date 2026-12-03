@@ -34,6 +34,12 @@ want, and earn the difference between what you quote and what the outcomes are w
     The taker's net stake moves into your maker vault and the position's worst case locks. Totalis
     settles it when the markets resolve: you keep the stake, or pay the winnings.
   </Step>
+  <Step title="Buy back cash-outs">
+    An owner can sell a position before it settles. The cash-out RFQ goes only to you, the maker that backs
+    the position. No other maker bids, so if you don't, the owner can't sell. A buy-back below what you expect
+    the position to pay at settlement is profit, and it frees the position's locked worst case for new fills.
+    See [Cash-outs](#cash-outs).
+  </Step>
 </Steps>
 
 ## Liquidity rewards
@@ -41,7 +47,7 @@ want, and earn the difference between what you quote and what the outcomes are w
 Earn daily rewards for competitive quotes and fills on eligible entry RFQs through the
 [Market Maker Liquidity Rewards Program](/hyperliquid/liquidity-rewards). Each UTC day's pool allocates
 30% to quotes and 70% to fills. Quote rewards depend on price and speed; fill rewards depend on net stake
-and payout. Declines and time-outs reduce rewards, and cash-out RFQs are not scored.
+and payout. Declines and time-outs reduce rewards. Cash-out RFQs are not scored.
 
 See the [program rules](/hyperliquid/liquidity-rewards) for eligibility, scoring, payout caps and exclusions.
 
@@ -55,7 +61,7 @@ Get deployment needs no key.
 | Check your capital | [`capital` frames](/hyperliquid/api-reference/websocket/maker#capital) on the maker channel, or [`GET /v1/makers/{maker_id}/capital`](/hyperliquid/api-reference/makers/get-maker-capital) |
 | Receive RFQs | `RFQ_CREATED` on the [maker channel](/hyperliquid/api-reference/websocket/maker) |
 | Read fees and the signing domain | [`GET /v1/deployment`](/hyperliquid/api-reference/deployment/get-deployment), no key |
-| Quote, or replace your quote | [`POST /v1/rfqs/{rfq_id}/quotes`](/hyperliquid/api-reference/quotes/create-quote) |
+| Quote an entry or bid on a cash-out, or replace either | [`POST /v1/rfqs/{rfq_id}/quotes`](/hyperliquid/api-reference/quotes/create-quote) |
 | Pull a quote | [`DELETE /v1/quotes/{quote_id}`](/hyperliquid/api-reference/quotes/cancel-quote) |
 | Pull every quote not awaiting your answer | [`DELETE /v1/makers/{maker_id}/quotes`](/hyperliquid/api-reference/quotes/cancel-all-quotes) |
 | Receive acceptances | `QUOTE_ACCEPTED` on the maker channel. Nothing is filled until you confirm. |
@@ -106,6 +112,10 @@ Fund your wallet first (step 2). Then `examples/onboard.mjs` in the [SDK](/hyper
 and admits your maker, issues the quoting key, makes the first deposit and starts a bot. It does not issue the
 collateral key. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Run it again with that set to resume:
 each step skips what is already done, and it deposits only while the maker vault is empty.
+
+The bot it starts quotes entries and bids on no cash-out. It logs each cash-out RFQ it skips. To buy positions
+back, call `startBot` from `examples/node-bot.mjs` with a HyperEVM RPC as `chain` and a `bid(rfq, position)` that
+prices by the rules in [Price a cash-out](#price-a-cash-out).
 
 ```bash
 TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
@@ -186,7 +196,8 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
   </Step>
   <Step title="Quote">
     Run your bot on the quoting key with `createMaker`, signing confirms with your wallet key
-    ([SDK](/hyperliquid/sdk/making)). [Quote](#quote) and [Confirm](#confirm) below have the rules.
+    ([SDK](/hyperliquid/sdk/making)). Quote entries, and bid on cash-outs of the positions you back.
+    [Quote](#quote), [Confirm](#confirm) and [Cash-outs](#cash-outs) below have the rules.
   </Step>
 </Steps>
 
@@ -462,9 +473,22 @@ to reduce it.
 
 ## Cash-outs
 
-A taker can sell an open position before it settles. Totalis opens a cash-out RFQ to the maker that backs
+An owner can sell an open position before it settles. Totalis opens a cash-out RFQ to the maker that backs
 the position, and only to it: `RFQ_CREATED` with `kind: CASHOUT`, the `position_id`, its owner as `taker`, your
-`maker_id`, its `legs`, `net_stake` and `payout`. Other makers never see it.
+`maker_id`, its `legs`, `net_stake` and `payout`. No other maker sees it or can bid. If you don't bid, the owner
+can't sell.
+
+- You pay `price` from your maker vault, and the position's net stake leaves escrow and is yours, so your net
+  cost is `price - net stake`. The owner pays the sell-back fee ([Cash out](/hyperliquid/guides/trading#cash-out)).
+- Held to settlement, the position costs you `effective - net stake` ([Profit and loss](#profit-and-loss)). A
+  `price` below the `effective` you expect is profit. That holds when your price accounts for the owner choosing
+  to sell at it.
+- The position's locked worst case, `payout - net stake`, leaves your open exposure in the same transaction, so
+  that collateral backs new fills. With a [collateral reduction](/hyperliquid/guides/collateral#after-a-reduction)
+  in force, a buy-back can free less.
+
+The Totalis app shows the owner no offer when no bid arrives within 5 seconds
+([Limits](/hyperliquid/limits-and-fees)). Price and bid as soon as the RFQ arrives.
 
 | Quote | You pay from | The position |
 | --- | --- | --- |
@@ -485,34 +509,16 @@ it. The exact terms arrive in `QUOTE_ACCEPTED` as `sell_back`: check them agains
 
 ### Price a cash-out
 
-| RFQ field | What it is |
-| --- | --- |
-| `legs` | The position's legs, in canonical order |
-| `net_stake`, `payout` | What the position holds and pays if every leg wins |
+`maker.readCashoutPosition(rfq)` returns the leg state. Pass it to `maker.bid`, and the vault refuses the sale if
+any leg changed after you priced ([`bid`](/hyperliquid/sdk/making#quote)).
 
-The RFQ carries no chain state. Read it yourself from the vault, at the block you price from:
-
-1. Check the legs are the position's: their legs hash, the EIP-712 hash of `legs` as `Leg[]`, equals
-   `tickets(position_id).legsHash`.
-2. Read the legs' state with the vault's view `legStateOf(Leg[] legs, uint256 readGas)`, with `readGas`
-   `500000`.
-
-The SDK's `maker.readCashoutPosition(rfq)` does both and returns the ticket and the leg state
-([`bid`](/hyperliquid/sdk/making#quote)).
-
-The leg state is `keccak256(abi.encode(states))`, with one `uint256` per leg in order:
-`(code << 64) | value`. `code` is `0` for an open leg, `1` for a resolved leg and `2` for a pruned leg.
-For a resolved leg, `value` is the outcome's resolved value out of `100000000`, the same for either side: a
-`YES` leg's result is `value / 100000000`, and a `NO` leg's is `(100000000 - value) / 100000000`. It is `0`
-otherwise. To learn each leg's state, read its market ([Get market](/hyperliquid/api-reference/markets/get-market)).
-
-- Drop legs already resolved as wins.
-- A position with a lost leg is worth nothing. Bid on a leg resolved to a fraction, or pruned, only if you can
-  value it.
-- Confirm only a `sell_back` whose `leg_state` is the one you priced. The SDK does this when you pass `legState`
-  to `maker.bid` ([`bid`](/hyperliquid/sdk/making#quote)).
-- The sale lands only while every leg's state still equals the signed `leg_state`. If a leg moves first, the
-  trade reverts and nothing moves.
+- Price the open legs with the same model you quote entries with. Read each leg's book at a depth sized to the
+  position's `payout`, not the top of the book or the mid.
+- A leg resolved as a win counts as `1`. A lost leg means no bid.
+- Pass when a leg's market data is stale or missing, when a leg resolved to a fraction or was pruned, and on
+  combinations your model can't price, such as correlated legs on one game or a price-window leg beside another
+  price leg.
+- Take a discount, and cap the bid below `net_stake`, as far as your model's uncertainty requires.
 
 ## Compatibility
 

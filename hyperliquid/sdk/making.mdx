@@ -13,24 +13,31 @@ sends those itself and pays the gas in HYPE. Set up your maker first
 ## A minimal bot
 
 ```ts
-import { createMaker } from "@totalis/hip4-client/maker";
+import { createMaker, type CashoutPosition, type CashoutRfq } from "@totalis/hip4-client/maker";
 import { privateKeyToAccount } from "viem/accounts";
 
-const makerId = process.env.TOTALIS_MAKER_ID!;
+// Your model: what you pay, in atomic USDC, to buy back the position at `position.legState`, or undefined to pass.
+// Price a cash-out in the Market making guide has the rules. This placeholder never bids.
+const buyBackPrice = async (_rfq: CashoutRfq, _position: CashoutPosition): Promise<bigint | undefined> => undefined;
+
 const maker = createMaker({
   environment: "production",
   apiKey: process.env.TOTALIS_MAKER_KEY!,
-  makerId,
+  makerId: process.env.TOTALIS_MAKER_ID!,
   signer: privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`),
+  chain: "https://rpc.hyperliquid.xyz/evm", // HyperEVM, to read a cash-out's leg state
 });
 
 maker.onRfq(
   async (rfq) => {
     if (rfq.kind === "ENTRY") {
       await maker.quote(rfq, { payout: (BigInt(rfq.stake) * 18n) / 10n }); // placeholder price
-    } else if (rfq.maker_id === makerId) {
-      await maker.bid(rfq, { price: 18_000_000n }); // buy back a position you back
+      return;
     }
+    // CASHOUT: the owner of a position you back wants to sell it. Only you get this RFQ.
+    const position = await maker.readCashoutPosition(rfq); // its ticket and leg state, read on HyperEVM
+    const price = await buyBackPrice(rfq, position);
+    if (price !== undefined) await maker.bid(rfq, { price, legState: position.legState });
   },
   (error) => console.error(error),
 );
@@ -41,9 +48,12 @@ process.once("SIGINT", async () => {
 });
 ```
 
-The SDK confirms every accept of a price this bot published. The prices are placeholders. Price from your own
-market data ([Price entries](/hyperliquid/guides/market-making#price-entries)). `examples/node-bot.mjs` in the
-package is a fuller version.
+The SDK confirms every accept of a price this bot published. The entry price is a placeholder
+([Price entries](/hyperliquid/guides/market-making#price-entries)), and the bot bids on no cash-out until you write
+`buyBackPrice` ([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). Totalis sends a cash-out
+RFQ only to the maker that backs the position, so its owner gets an offer only if you bid. `legState` makes the SDK
+sign the sale only at the leg state you read: if a leg's result changes before the sale executes, the vault
+refuses it. `examples/node-bot.mjs` in the package is a fuller version.
 
 ## Quote
 
@@ -84,8 +94,11 @@ legs' state, which for a cash-out it nearly always does.
 EIP-1193 provider such as a viem public client. The SDK sends it only `eth_call`.
 
 ```ts
-import { createMaker, type CashoutRfq } from "@totalis/hip4-client/maker";
+import { createMaker, type CashoutPosition, type CashoutRfq } from "@totalis/hip4-client/maker";
 import { privateKeyToAccount } from "viem/accounts";
+
+// Your model, as in the minimal bot: atomic USDC, or undefined to pass.
+declare function buyBackPrice(rfq: CashoutRfq, position: CashoutPosition): Promise<bigint | undefined>;
 
 const maker = createMaker({
   environment: "production",
@@ -97,7 +110,7 @@ const maker = createMaker({
 
 async function bidOnCashout(rfq: CashoutRfq) {
   const position = await maker.readCashoutPosition(rfq); // { ticket, legsHash, legState }
-  const price = priceCashout(rfq, position.ticket, position.legState); // your model; undefined to pass
+  const price = await buyBackPrice(rfq, position);
   if (price !== undefined) await maker.bid(rfq, { price, legState: position.legState });
 }
 ```
@@ -105,7 +118,7 @@ async function bidOnCashout(rfq: CashoutRfq) {
 `readCashoutPosition` reads the vault's `tickets(position_id)` and `legStateOf(legs, 500000)` at the latest block.
 It throws when the RFQ's `legs` don't hash to the ticket's `legsHash`, as they then aren't that position's legs.
 `ticket` holds the position as the vault records it: `stake`, `payout`, `feeBps`, `status` and `residual`, with
-amounts as atomic USDC decimal strings. What `legState` encodes, and how to price from it, is on
+amounts as atomic USDC decimal strings. How to price from it is on
 [Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out). The sale lands only while every leg's state
 still equals the one signed. If a leg moves first, the trade reverts and nothing moves.
 
