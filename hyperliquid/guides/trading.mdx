@@ -13,8 +13,8 @@ the gas.
 
 1. Subscribe to the [account channel](/hyperliquid/api-reference/websocket/account) and wait for the snapshot.
 2. [Create RFQ](/hyperliquid/api-reference/rfqs/create-rfq).
-3. Collect `QUOTE_CREATED` events.
-4. Sign one quote and [accept](/hyperliquid/api-reference/quotes/accept-quote) it.
+3. Wait for `QUOTE_CREATED`: it carries the best quote on your RFQ.
+4. Sign the quote and [accept](/hyperliquid/api-reference/quotes/accept-quote) it.
 5. Follow `OPERATION_UPDATED` until `COMMITTED`.
 
 An RFQ stays open while your account stream is connected: makers keep pricing it until you accept, cancel or
@@ -84,9 +84,12 @@ combines with anything. The leg count is on [Limits](/hyperliquid/limits-and-fee
 
 An accepted RFQ can still get no quote: each maker prices the legs and can decline.
 
-### Collect quotes
+### Receive the best quote
 
-Each `QUOTE_CREATED` carries one quote:
+Each `QUOTE_CREATED` carries the RFQ's best quote: the highest payout, or for a cash-out the highest price. You see
+one quote at a time and never the other makers' quotes. A better quote removes the one you were shown
+(`QUOTE_REMOVED`, `REPLACED`) and arrives as a new `QUOTE_CREATED`. A quote that is the best again arrives again under
+the same `quote_id`: take it back even after its `QUOTE_REMOVED` (the SDK does):
 
 ```json
 {
