@@ -5,7 +5,7 @@ description: 'Put Totalis in your own frontend. Your users sign in with their ow
 ---
 
 Your users trade with their own wallet. The wallet is the Totalis account: it signs in once, then signs its own
-bets, cash-outs and withdrawals. Totalis never holds the key, and you never hold the funds.
+trades, cash-outs and withdrawals. Totalis never holds the key, and you never hold the funds.
 
 ```bash
 npm install @totalis/hip4-client viem
@@ -163,8 +163,8 @@ To add or remove an origin, email [founders@totalis.trade](mailto:founders@total
 
 | From | How | Who pays gas |
 | --- | --- | --- |
-| The wallet's USDC on HyperEVM, at bet time | Automatic. `openPosition` funds any vault shortfall from the wallet in the same accept, drawing it from the wallet's USDC approval: the wallet signs a permit once, and later entries need no funding signature ([Wallet approval](/hyperliquid/sdk/trading#wallet-approval)). | Totalis |
-| The wallet's spot USDC on HyperCore, at bet time | Pass `core`, the HyperCore USDC you offer, to `openPosition` or `signEntry`. Free vault cash goes first, then the wallet's HyperEVM USDC. The wallet signs a Hyperliquid `sendAsset` that bridges the rest to its HyperEVM address once the accept answers `ACCEPTED`, and the accept draws it from there through the approval. 0.05 USDC stays on HyperCore for the bridge's gas. Pass `core: null` when your HyperCore read failed. | The wallet, from the 0.05 USDC it keeps on HyperCore |
+| The wallet's USDC on HyperEVM, at trade time | Automatic. `openPosition` funds any vault shortfall from the wallet in the same accept, drawing it from the wallet's USDC approval: the wallet signs a permit once, and later entries need no funding signature ([Wallet approval](/hyperliquid/sdk/trading#wallet-approval)). | Totalis |
+| The wallet's spot USDC on HyperCore, at trade time | Pass `core`, the HyperCore USDC you offer, to `openPosition` or `signEntry`. Free vault cash goes first, then the wallet's HyperEVM USDC. The wallet signs a Hyperliquid `sendAsset` that bridges the rest to its HyperEVM address once the accept answers `ACCEPTED`, and the accept draws it from there through the approval. 0.05 USDC stays on HyperCore for the bridge's gas. Pass `core: null` when your HyperCore read failed. | The wallet, from the 0.05 USDC it keeps on HyperCore |
 | The wallet's USDC on HyperEVM, ahead of time | `deposit({ amount })`: a USDC authorization Totalis relays into the vault ([Create deposit](/hyperliquid/api-reference/deposits/create-deposit)). Size and rate [limits](/hyperliquid/limits-and-fees#deposits-and-exits) apply. | Totalis |
 | The wallet's USDC on HyperEVM, ahead of time, self-sent | `directDepositCalls(amount)` returns an approve and a `depositUser` transaction. The wallet sends them with its own provider. The balance and activity show the deposit with no API call. | The wallet |
 
@@ -182,7 +182,7 @@ gas. Pass the read as `cash` and its `offeredCore` as `core` to `openPosition`
 
 An entry takes one to three signatures, depending on where the stake comes from. `openPosition` asks for the
 funding ones first, while quotes arrive, then for `TakerAccept` once it has picked the quote, and sends the accept
-at once. The wallet's USDC needs no signature per entry, only a permit once, when the approval left is short. To ask for that permit at sign-up instead of at the first bet, call
+at once. The wallet's USDC needs no signature per entry, only a permit once, when the approval left is short. To ask for that permit at sign-up instead of at the first trade, call
 `approveWallet({ value })`. In your own flow, use `prepareEntryFunding`, then `signEntry({ quote, prepared })`
 ([Sign the funding first](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)).
 `signEntry` without `prepared` asks for them all at once.
@@ -229,7 +229,7 @@ names the amount as `bridged` on the result, so show it as wallet cash rather th
 
 | You want | Do |
 | --- | --- |
-| The user to bet again | Nothing. The next entry funds from that wallet USDC first. |
+| The user to trade again | Nothing. The next entry funds from that wallet USDC first. |
 | The cash back on HyperCore | `returnToCore()` ([Moving cash to HyperCore](#moving-cash-to-hypercore)) |
 
 A bridge whose answer never arrived can still land after the SDK stops waiting for it, `fundWindowMs` after the
