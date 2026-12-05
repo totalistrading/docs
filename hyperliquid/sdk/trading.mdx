@@ -126,8 +126,8 @@ Legs go in strictly ascending `outcome_id` order. `openPosition`:
 4. Has the wallet sign `TakerAccept` for it and sends the accept at once. If the answer is lost, it recovers
    the accept.
 5. If the quote was just replaced, or the maker declined it or didn't answer, nothing traded. It takes the best
-   other quote paying at least `minPayout`, waiting up to `quoteTimeoutMs` for one, and tries again. It stops
-   after `maxAttempts` accepts.
+   other quote paying at least `minNetPayout` (or `minPayout`), waiting up to `quoteTimeoutMs` for one, and tries
+   again. It stops after `maxAttempts` accepts.
 
 A quote stays takeable while it is listed. Makers replace their quotes as their prices move, so step 5 is what
 keeps a slow wallet from losing the trade.
@@ -137,10 +137,14 @@ It returns once a maker answers. `status` says what happened:
 | `status` | Meaning |
 | --- | --- |
 | `ACCEPTED` | The maker confirmed. Follow `operationId` with `waitForOperation`. |
-| `DECLINED`, `TIMED_OUT` | Nothing traded, and no other quote paying at least `minPayout` came in time |
+| `DECLINED`, `TIMED_OUT` | Nothing traded, and no other quote paying at least the floor came in time |
 | `CANCELLED` | Nothing traded |
-| `NOT_ADMITTED` | Every response was lost and the venue had no acceptance, so the SDK cancelled the RFQ. Nothing traded. |
+| `NOT_ADMITTED` | The accept's response was lost and the venue had no acceptance, so the SDK cancelled the RFQ. Nothing traded. |
 | `FILLED`, `FAILED` | Only after a lost answer is recovered: the trade had already committed, or already failed |
+
+If the last accept was refused because its quote was just replaced, `openPosition` throws that `ApiError`
+(`QUOTE_REPLACED` or `QUOTE_EXPIRED`) instead. What each status means, who decided it and what to do next is on
+[Errors](/hyperliquid/errors#acceptance-outcomes).
 
 When it gives up without a fill, `openPosition` cancels the RFQ. The result also carries `rfqId`, `acceptanceId`,
 `quoteId`, `positionId`, the signed entry `record`, and `bridged` and `bridging` for an entry that bridged cash
@@ -158,17 +162,18 @@ An accepted entry is not open yet. `waitForOperation` ends `COMMITTED` when it o
 | `builderCode` | | Your partner builder code, sent as `builder_code`. It credits you with your revenue share and costs the user nothing ([Builder codes](/hyperliquid/build/builder-codes)). |
 | `quoteTimeoutMs` | 20,000 | How long to wait for an acceptable quote, the first and each later one. With none in time, the RFQ is cancelled. |
 | `collectMs` | 1,000 | How long to keep collecting after the first quote `choose` would take. `0` takes it at once. |
-| `choose` | `bestQuote()` | `(quotes) => quote`: picks one of the listed quotes, or returns `undefined` to keep waiting |
+| `choose` | `bestQuote()`, or `bestNetQuote()` with `minNetPayout` | `(quotes) => quote`: picks one of the listed quotes, or returns `undefined` to keep waiting |
 | `approvalValue` | `defaultWalletApproval`, or the shortfall when larger | The approval a permit sets when the approval left is short of the wallet's part. `null` never asks a permit and throws `WalletApprovalError` `INSUFFICIENT_APPROVAL` instead. |
 | `onApproval` | | Awaited with the signed permit before it is sent. Persist it to [recover](/hyperliquid/sdk/resume-and-retry#wallet-approval). |
 | `core` | | HyperCore spot USDC you offer to bridge to the wallet when its HyperEVM USDC falls short |
 | `cash` | | A `spendableCash()` read to plan from. Left out, balances are read while quotes arrive. |
 | `onSigned` | | Awaited with the signed record before anything is sent, then on each bridge update. If the venue refuses the accept because its quote was just replaced, it is called with the record marked `refused`. Persist the latest record. |
-| `minPayout` | The first chosen quote's payout | The least payout a later quote may pay. A retry never takes less than you were shown unless you lower it. |
+| `minNetPayout` | | The least a quote may pay after the profit fee (`netPayout`): pass the payout you showed the user. Every quote taken pays at least it, the first included, and `choose` defaults to `bestNetQuote()`. A first quote paying more does not raise it. Since 0.132.0. |
+| `minPayout` | The first chosen quote's payout, when `minNetPayout` is left out | The least gross payout a quote may pay. A retry never takes less than you were shown unless you lower it. |
 | `maxAttempts` | 4 | The most accepts sent, the first included. `1` never tries another quote. |
 
-`bestQuote()` takes the highest payout. `choose` is called again each time the listed quotes change, so it must
-depend only on its argument.
+`bestQuote()` takes the highest payout. `bestNetQuote()` takes the highest payout after the profit fee. `choose`
+is called again each time the listed quotes change, so it must depend only on its argument.
 
 Funding comes from free vault cash first, then the wallet, then a bridge of `core`. 0.05 USDC stays behind for
 the bridge's gas.
