@@ -87,7 +87,8 @@ routes above. Every write runs headless through the [SDK](/hyperliquid/sdk/makin
 
 ## Set up
 
-You sign up once in a browser. Everything after that runs headless.
+You sign up once in a browser. Everything after that runs headless. To keep the wallet key on your server
+from the start, open the maker from [a wallet your server holds](#a-wallet-your-server-holds) instead.
 
 ### In a browser, once
 
@@ -220,10 +221,69 @@ origins instead of the Totalis app's. With the example, call its exported `onboa
 - It holds no vault balance of its own, like an app wallet that controls a maker
   ([Cash-outs](#cash-outs)).
 
+### A wallet your server holds
+
+You can run your maker from a wallet your server generates, so its key never leaves the server. There is no
+browser step to start, and no partner. The wallet gets a Totalis account of its own once it opens a maker:
+
+<Steps>
+  <Step title="Open the maker first">
+    Fund the wallet ([Headless](#headless), step 2), then send `openMakerVaultTransaction(deployment, wallet.address)`
+    from it, before you sign in. Read `deployment` from [Get deployment](/hyperliquid/api-reference/deployment/get-deployment),
+    which needs no session.
+  </Step>
+  <Step title="Sign in and finish onboarding">
+    Sign in as in [Headless](#headless), step 1. Until Totalis has indexed the new maker, sign-in answers
+    `ACCESS_REQUIRED`: retry for up to two minutes. Then follow the remaining headless steps: `waitForMaker`
+    until `READY`, create your keys, fund the maker vault and quote. `examples/onboard.mjs` does all of this
+    in this order, retries included.
+  </Step>
+  <Step title="Show it on /mm (optional)">
+    Link the maker to your Totalis app account, below, so [/mm](https://app.totalis.trade/mm) shows it.
+  </Step>
+</Steps>
+
+#### Link it to your app account
+
+The maker must be `READY` first. Use an app account with no maker of its own, signed in with Google, email or a
+browser wallet. An account holds one maker.
+
+1. On [/mm](https://app.totalis.trade/mm), under **Link a maker you run**, enter the maker wallet's address and choose
+   **Get link message**.
+2. Run the code /mm shows where the wallet key is, within 5 minutes. It signs the link message with
+   `signWalletLink`, which refuses a message that is not from the Totalis app, names another account or has expired:
+
+   ```ts
+   import { signWalletLink } from "@totalis/hip4-client/wallet-session";
+   import { privateKeyToAccount } from "viem/accounts";
+
+   const signature = await signWalletLink({
+     environment: "production",
+     signer: privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`),
+     account: "<your account ID, shown on /mm>",
+     message: "<the link message, shown on /mm>",
+   });
+   ```
+
+3. Paste the signature and choose **Link maker**. /mm then shows your maker view-only: its state, balances,
+   positions, quotes and performance, without its keys or a pending withdrawal.
+
+The link is for good: the maker belongs to your app account from then on. After it:
+
+| | Before the link | After the link |
+| --- | --- | --- |
+| Your server signs in with the wallet | Yes | No. Its wallet sessions end. |
+| Your API keys | Work | Keep working |
+| Create or rotate a key | The wallet's signature, with or without a session | The wallet's signature alone, with no session |
+| List or revoke a key | From a wallet session | Not available. Keep each key's `id` from its create or rotate response. To end a key, rotate it with `overlap_seconds: 0`. |
+| Vault transactions and confirms | Signed by the wallet | Unchanged |
+
 ## Manage keys
 
-Your wallet manages your maker's keys from a wallet session ([Headless](#headless), step 1). An API key cannot create, rotate or
-revoke keys. /mm lists them with their status, read-only.
+Your wallet manages your maker's keys from a wallet session ([Headless](#headless), step 1). Creating and rotating a
+maker key needs only your wallet's signature, so a client with no session works too: pass just the `Origin` header to
+`createApiKeyClient`. Listing and revoking need a session. An API key cannot create, rotate or revoke keys. /mm
+lists them with their status, read-only.
 
 | Do | SDK (`.../api-keys`) | API |
 | --- | --- | --- |
@@ -260,8 +320,9 @@ has every vault call and its reverts.
 | `signer` | The same wallet. Its signature confirms your fills. | Get maker capital |
 
 Your maker is one wallet: your Totalis account's own wallet. Totalis admits a maker only from that wallet, so your
-bot holds its key: the exported embedded wallet for an account created in the app, or your own key for a wallet a
-partner admitted ([Partner-admitted wallet](#partner-admitted-wallet)). Nothing fills without your confirmation
+bot holds its key: the exported embedded wallet for an account created in the app, your own key for a wallet a
+partner admitted ([Partner-admitted wallet](#partner-admitted-wallet)), or a wallet your server holds
+([A wallet your server holds](#a-wallet-your-server-holds)). Nothing fills without your confirmation
 signature, so to stop filling, stop confirming.
 
 The vault cannot move a maker to another wallet.
