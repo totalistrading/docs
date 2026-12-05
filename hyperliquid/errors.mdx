@@ -126,23 +126,24 @@ None of these have an error body or a `retry` field. The maker's confirm deadlin
 | `DECLINED` | The maker | It turned the quote down at its confirm, after rechecking its price and risk. Nothing traded. | Accept another listed quote on the same RFQ at once. Don't back off. |
 | `TIMED_OUT` | The maker | It did not answer by its confirm deadline. Nothing traded, and its other quotes were withdrawn. | Accept another maker's listed quote at once. |
 | `CANCELLED` | The venue | The quote or its RFQ went away before the maker answered. Nothing traded. | Accept another listed quote, or create a new RFQ if this one closed. |
-| `NOT_ADMITTED` | The SDK | Returned by the SDK only, never by the API. The venue never took the accept, so nothing traded. | Create a new RFQ. |
-| `FILLED`, `FAILED` | The chain | Only when the acceptance is read after its trade ended: it committed, or it reverted or expired unexecuted (`reason` says why). | `FAILED`: create a new RFQ. |
+| `NOT_ADMITTED` | The SDK | Returned by the SDK only, never by the API. The accept was not admitted, so nothing traded. | Depends on the case, below. |
+| `FILLED`, `FAILED` | The chain | Only when the acceptance is read after its trade ended: it committed, or it reverted or expired unexecuted. `reason` says why when it is known; the acceptance's operation has the final state. | `FAILED`: create a new RFQ. |
 
 The RFQ stays open after `DECLINED` and `TIMED_OUT`, so take the next quote on it. A new RFQ starts collecting
 quotes again from nothing.
 
 The SDK answers `NOT_ADMITTED` in two cases:
 
-| When | What the SDK did |
-| --- | --- |
-| The accept's response was lost, and a read found no acceptance | Cancelled the RFQ so no late accept could still arrive, then read once more. This is why the next step is a new RFQ. |
-| `recoverAcceptance` reads a record marked `refused` | Nothing. The venue had already refused that accept with `QUOTE_REPLACED` or `QUOTE_EXPIRED` ([Resume and retry](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)). |
+| When | What the SDK did | Do |
+| --- | --- | --- |
+| The accept's response was lost, and a read found no acceptance | Cancelled the RFQ so no late accept could still arrive, then read once more | Create a new RFQ. |
+| `recoverAcceptance` reads a record marked `refused` | Nothing. The venue had already refused that accept with `QUOTE_REPLACED` or `QUOTE_EXPIRED` ([Resume and retry](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)). | Accept another listed quote on the same RFQ while it is open, or create a new RFQ. |
 
 `openPosition` takes the next quote by itself after `DECLINED`, `TIMED_OUT`, `QUOTE_REPLACED` and `QUOTE_EXPIRED`.
-Pass `minNetPayout` so every quote it takes pays at least what you were shown
-([Open a position](/hyperliquid/sdk/trading#open-a-position)). When no such quote comes in time, it returns the
-last `DECLINED` or `TIMED_OUT`, or throws the last `QUOTE_REPLACED` or `QUOTE_EXPIRED` as an `ApiError`.
+Pass `minNetPayout`, the `netPayout` of the quote you showed, so every quote it takes pays at least that after
+the profit fee ([Open a position](/hyperliquid/sdk/trading#open-a-position)). When no such quote comes in time, or
+it has sent `maxAttempts` accepts, it returns the last `DECLINED` or `TIMED_OUT`, or throws the last
+`QUOTE_REPLACED` or `QUOTE_EXPIRED` as an `ApiError`.
 
 ### Codes
 

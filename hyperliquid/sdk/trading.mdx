@@ -137,13 +137,13 @@ It returns once a maker answers. `status` says what happened:
 | `status` | Meaning |
 | --- | --- |
 | `ACCEPTED` | The maker confirmed. Follow `operationId` with `waitForOperation`. |
-| `DECLINED`, `TIMED_OUT` | Nothing traded, and no other quote paying at least the floor came in time |
+| `DECLINED`, `TIMED_OUT` | Nothing traded. No other quote paying at least the floor came in time, or `maxAttempts` accepts were sent. |
 | `CANCELLED` | Nothing traded |
 | `NOT_ADMITTED` | The accept's response was lost and the venue had no acceptance, so the SDK cancelled the RFQ. Nothing traded. |
 | `FILLED`, `FAILED` | Only after a lost answer is recovered: the trade had already committed, or already failed |
 
-If the last accept was refused because its quote was just replaced, `openPosition` throws that `ApiError`
-(`QUOTE_REPLACED` or `QUOTE_EXPIRED`) instead. What each status means, who decided it and what to do next is on
+If the last accept was refused because its quote was no longer valid, `openPosition` throws that `ApiError`
+instead: `QUOTE_REPLACED` (the maker replaced it) or `QUOTE_EXPIRED` (it lapsed before the accept arrived). What each status means, who decided it and what to do next is on
 [Errors](/hyperliquid/errors#acceptance-outcomes).
 
 When it gives up without a fill, `openPosition` cancels the RFQ. The result also carries `rfqId`, `acceptanceId`,
@@ -168,7 +168,7 @@ An accepted entry is not open yet. `waitForOperation` ends `COMMITTED` when it o
 | `core` | | HyperCore spot USDC you offer to bridge to the wallet when its HyperEVM USDC falls short |
 | `cash` | | A `spendableCash()` read to plan from. Left out, balances are read while quotes arrive. |
 | `onSigned` | | Awaited with the signed record before anything is sent, then on each bridge update. If the venue refuses the accept because its quote was just replaced, it is called with the record marked `refused`. Persist the latest record. |
-| `minNetPayout` | | The least a quote may pay after the profit fee (`netPayout`): pass the payout you showed the user. Every quote taken pays at least it, the first included, and `choose` defaults to `bestNetQuote()`. A first quote paying more does not raise it. Since 0.132.0. |
+| `minNetPayout` | | The least a quote may pay after the profit fee: pass `netPayout(quote)` of the quote you showed the user, not its gross `payout`. Every quote taken pays at least it, the first included, and `choose` defaults to `bestNetQuote()`. A first quote paying more does not raise it. Since 0.132.0. |
 | `minPayout` | The first chosen quote's payout, when `minNetPayout` is left out | The least gross payout a quote may pay. A retry never takes less than you were shown unless you lower it. |
 | `maxAttempts` | 4 | The most accepts sent, the first included. `1` never tries another quote. |
 
