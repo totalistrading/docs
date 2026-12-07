@@ -317,10 +317,10 @@ has every vault call and its reverts.
 | Name | What it is | Where to read it |
 | --- | --- | --- |
 | `maker_id` | Your maker's number, a decimal string. It names your maker key's account and your channel. | `waitForMaker`'s `makerId`, or the vault's `makerOf(wallet)` |
-| `controller` | Your maker wallet. It opened the maker, funds, withdraws and approves keys. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
-| `signer` | The same wallet. Its signature confirms your fills. | Get maker capital |
+| `controller` | Your maker wallet. It opened the maker, funds, withdraws, approves keys and sets the signer. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
+| `signer` | The key whose signature confirms your fills. The controller itself, unless you set another. | Get maker capital |
 
-Your maker is one wallet: your Totalis account's own wallet. Totalis admits a maker only from that wallet, so your
+By default your maker is one wallet: your Totalis account's own wallet is both controller and signer, so your
 bot holds its key: the exported embedded wallet for an account created in the app, your own key for a wallet a
 partner admitted ([Partner-admitted wallet](#partner-admitted-wallet)), or a wallet your server holds
 ([A wallet your server holds](#a-wallet-your-server-holds)). Nothing fills without your confirmation
@@ -331,7 +331,27 @@ The vault cannot move a maker to another wallet.
 - If the key leaks, withdraw your free USDC at once and email
   [founders@totalis.trade](mailto:founders@totalis.trade). Then open a new maker from a new account.
 - If the key is lost, the maker's funds cannot be withdrawn.
-- Never call the vault's `setQuoteSigner`. A maker whose signer is not its own wallet stops being served.
+
+### Keep the controller off the bot
+
+To keep the key that withdraws off your trading server, give the bot a separate signer and keep the controller
+cold. Totalis admits and signs in your maker by its controller, whatever its signer.
+
+| Do | Transaction, sent by the controller |
+| --- | --- |
+| Open a maker with a separate signer | `openMakerVaultTransaction(deployment, controller, signer)` (the vault's `openMakerVault(signer)`) |
+| Set or rotate the signer later | `maker.controller()`'s `setQuoteSigner(signer)` (the vault's `setQuoteSigner(makerId, signer)`) |
+
+Your bot then runs `createMaker` with the signer's key as `signer`, and a maker key the controller approved.
+A new signer counts once its transaction is mined and indexed. From then on, quotes the old signer was asked
+to confirm can no longer be confirmed.
+
+A leaked signer cannot withdraw, change the signer or take your maker. Until the controller rotates it out, it
+can lose your free collateral in one block, by accepting its own mispriced quotes and buying them back, and it
+can sign buybacks that pay holders who sell up to their tickets' full payout.
+
+- Keep free collateral thin, and rotate the signer from the controller at once if it leaks.
+- Never set a retired signer again: its unexpired signatures would count again.
 
 ## Price entries
 
