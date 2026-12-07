@@ -66,7 +66,7 @@ curl https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/capital \
 | `pending_commitments` | Fills you confirmed that are not yet on-chain: the sum of `reservations`. |
 | `free_after_pending` | `free_collateral - pending_commitments`, never below zero. |
 | `reservations` | One row per confirmed fill not yet on-chain. `status` `UNKNOWN` means its outcome is not known yet; it still counts. |
-| `actions` | `MAKER_WITHDRAW`: the most a new [withdrawal request](#move-maker-funds) may ask for, or `null` with a blocker such as `MAKER_WITHDRAW_PENDING`. `MAKER_QUOTE`: the most your new quotes may promise, `free_after_pending` less a pending withdrawal, never below zero. Size quotes from it. It does not count your other live quotes. Both are `null` with a `RECONCILIATION_*` blocker when the read does not match the chain. |
+| `actions` | `MAKER_WITHDRAW`: the most a [withdrawal](#move-maker-funds) may take now. `MAKER_QUOTE`: the most your new quotes may promise. Size quotes from it. It does not count your other live quotes. Both are `null` with a `RECONCILIATION_*` blocker when the read does not match the chain. |
 | `deployment_digest` | The hash of the deployment this read is bound to. |
 | `signer` | Your maker's quote signer. It equals `controller`: a maker is one wallet. The zero address means the maker cannot quote. |
 | `context.freshness` | `CURRENT`, or `STALE` or `UNAVAILABLE` when a source lags. A stale read never authorizes an action. |
@@ -109,9 +109,6 @@ restores its coverage.
 
 The contract checks again when the trade lands, and a fill it refuses ends `FAILED`. That can still happen
 after `ACCEPTED`: the confirm check is skipped while Totalis's view of the chain lags, and the vault decides.
-
-A pending maker withdrawal reserves nothing. Fills during its delay can use that USDC, and executing the
-withdrawal then reverts. `MAKER_QUOTE` already leaves its amount out.
 
 ## What a reduction nets
 
@@ -360,8 +357,8 @@ open position locks in full again. It can only raise your requirement, never low
 
 ## Move maker funds
 
-Your wallet calls the vault directly and pays the gas in HYPE. Totalis does not relay these. /mm
-only shows a pending withdrawal. [Fund and withdraw](/hyperliquid/guides/market-making#fund-and-withdraw)
+Your wallet calls the vault directly and pays the gas in HYPE. Totalis does not relay these.
+[Fund and withdraw](/hyperliquid/guides/market-making#fund-and-withdraw)
 runs each call headless with the SDK. The
 vault is `vault_address` and USDC is `usdc.address` in
 [Get deployment](/hyperliquid/api-reference/deployment/get-deployment). Every `amount` is atomic USDC
@@ -370,18 +367,13 @@ vault is `vault_address` and USDC is `usdc.address` in
 ```solidity
 interface ITotalisMakerVault {
     function depositMaker(uint64 makerId, address expectedController, uint128 amount) external;
-    function requestMakerWithdraw(uint64 makerId, uint128 amount, address to) external;
-    function executeMakerWithdraw(uint64 makerId) external;
-    function cancelMakerWithdraw(uint64 makerId) external;
+    function withdrawMaker(uint64 makerId, uint128 amount, address to) external;
     function resetDiscount(uint64 makerId) external;
 
     function makerOf(address controller) external view returns (uint64 makerId);
-    function makerWithdrawals(uint64 makerId) external view returns (uint128 amount, address to, uint64 readyAt);
 
     event MakerDeposited(uint64 indexed makerId, address payer, uint128 amount);
-    event MakerWithdrawRequested(uint64 indexed makerId, uint128 amount, address to, uint64 readyAt);
-    // phase: 0 EXECUTED, 1 CANCELLED
-    event MakerWithdrawResolved(uint64 indexed makerId, uint8 phase, address by, uint128 amount, address to);
+    event MakerWithdrawn(uint64 indexed makerId, uint128 amount, address to);
     event DiscountReset(uint64 indexed makerId, address by);
 }
 ```
@@ -389,16 +381,14 @@ interface ITotalisMakerVault {
 | Call | Sent by | Does |
 | --- | --- | --- |
 | USDC `approve(vault, amount)`, then `depositMaker` | Any wallet | Pulls `amount` from the sender into your maker vault. `expectedController` is your maker wallet (`controller` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)); any other reverts `ControllerMismatch()`. |
-| `requestMakerWithdraw` | Your maker wallet | Starts the [delay](/hyperliquid/limits-and-fees) for `amount` to `to`. One can be pending at a time: a second reverts `WithdrawRequestLive()`. The request doesn't check your free cash; ask for at most the `MAKER_WITHDRAW` action in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). Execution re-checks your free collateral on-chain after the delay. |
-| `executeMakerWithdraw` | Your maker wallet | Pays the pending request to its `to` once `readyAt` (Unix seconds) has passed. Reverts `WithdrawNotReady()` before then, and `InsufficientFree()` or `MakerShort()` if it would leave your positions uncovered. |
-| `cancelMakerWithdraw` | Your maker wallet, or Totalis's guardian | Cancels the pending request. |
+| `withdrawMaker` | Your maker wallet | Pays `amount` to `to` in the same transaction, with no request or delay. Ask for at most the `MAKER_WITHDRAW` action in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). Reverts `InsufficientFree()` or `MakerShort()` if it would leave your positions uncovered, `ZeroAmount()` for `0`, and `ZeroAddress()` or `SelfAddress()` when `to` is the zero address or the vault. |
 | `resetDiscount` | Your maker wallet, or Totalis's guardian | Sets your collateral discount to zero. |
-| `makerOf`, `makerWithdrawals` | Anyone, as a view call | Your maker ID, and your pending request (`readyAt` is `0` when none is pending). |
+| `makerOf` | Anyone, as a view call | Your maker ID, or `0` for a wallet without a maker. |
 
 A call from a wallet the table doesn't list reverts `Unauthorized()`. Every call that changes state
-reverts `NoMaker()` for an unknown `makerId`; the view calls return zeros.
-While the vault is paused, `depositMaker` and `executeMakerWithdraw` revert `Paused()`; the other calls
-still work.
+reverts `NoMaker()` for an unknown `makerId`.
+While the vault is paused, `depositMaker` and `withdrawMaker` revert `Paused()`; `resetDiscount` still
+works.
 
 The [SDK](/hyperliquid/sdk/making)'s `maker.controller()` builds each call for your wallet to
 send.
