@@ -263,3 +263,59 @@ to call or sign. `SETTLED_UNCLAIMED` is the short wait between the two.
 
 Each leg's result is `result_numerator / result_denominator`. The position pays its `payout` times the
 product of its legs' results.
+
+
+### Cancelled, voided or invalidated legs — current production (v1.1)
+
+These rules apply to an already-filled position. Cancelling an RFQ or an unfilled acceptance is
+different: no position was opened.
+
+A market described as cancelled, voided or invalidated does not automatically remove its leg,
+reprice the remaining legs or refund the stake. The vault uses the leg's actual HIP-4 settlement
+result for the selected side: the reported value for YES, or one minus that value for NO.
+
+| What happens to a leg | What happens to the Combo |
+| --- | --- |
+| The market settles at 0.5, including when its rules use 0.5 for a cancellation or tie | The leg contributes a 0.5 multiplier to the quoted payout. It is a fractional result, not a stake refund. |
+| The selected side settles at zero | The Combo pays zero, even if other legs have not resolved. |
+| The market never settles, or its result is removed from Hyperliquid before the vault records it | The leg remains unresolved. There is no automatic cancellation or time-based refund in v1.1. Settlement can remain pending indefinitely unless the other resolved results already make the payout zero. |
+| Hyperliquid later changes or removes a result the vault already recorded | The recorded result remains final for the position. It is not revised or refunded. |
+
+For example, a Combo with a quoted payout of 100 USDC, two legs returning 1 and one cancelled leg
+settled at 0.5 has an effective payout of 50 USDC, before any applicable profit fee. Two legs
+returning 0.5 would reduce that same quoted payout to 25 USDC if all remaining legs return 1.
+The calculation uses one final round down to atomic USDC units. Entry fees are not returned;
+see [Limits and fees](/hyperliquid/limits-and-fees).
+
+An unresolved position may still have an eligible [cash-out](#cash-out), if a maker quotes it.
+That is a separately agreed sale, not a guaranteed refund.
+
+### V2 voids and refund deadlines — staging only
+
+<Warning>
+V2 is on staging, not production. These rules do not apply to existing v1.1 positions.
+</Warning>
+
+V2 distinguishes a fractional final result from an explicit `VOID`: a resolver's final report
+that the market will never resolve. A HIP-4 result of 0.5 still uses the proportional payout
+rule above. The HIP-4 resolver does not report `VOID`; a missing or removed result remains
+unresolved unless the vault already recorded it.
+
+Each v2 position signs a `refundAfter` cutoff. Its settlement rules are:
+
+- If all legs have final numeric results, settle proportionally as usual.
+- If a leg is explicitly `VOID` and every other leg is final or void, the position can settle
+  under the capped refund rule without waiting for the cutoff.
+- If any leg is still unresolved, settlement waits until after the cutoff, unless the known
+  results already make the payout zero.
+- After the cutoff, only results recorded by the vault at or before the cutoff count.
+  A result recorded later cannot restore a winning payout for that position.
+
+For a refund, multiply the quoted payout by the counted legs' selected-side results, using a
+factor of 1 for each void or unresolved leg, and round down once to atomic USDC units. Return
+the **lesser of that amount and the net stake** (the stake after the entry fee). A losing leg
+still makes the payout zero. The refund has no profit fee, and the entry fee is not returned.
+
+For example, with a net stake of 10 USDC and quoted payout of 100 USDC, one winning leg plus
+one void leg returns 10 USDC. If the counted leg instead returns 0.05, the refund is 5 USDC;
+if it returns zero, the position pays zero. A void does not guarantee a full stake refund.
