@@ -5,23 +5,22 @@ description: 'Trade combos on Hyperliquid HIP-4 outcome markets: request a quote
 ---
 
 Totalis lets you trade Hyperliquid's HIP-4 outcome markets as singles or combos. A **single** is one
-outcome. A **combo** is several outcomes in one position that pays in full only if every leg wins.
-A single trades either on the HyperCore order book or by request-for-quote (RFQ). A combo trades only by RFQ.
-In an RFQ, market makers compete to quote yours, and you take the best price with one signature. Totalis
-holds an RFQ position in its vault on HyperEVM and pays you when the markets settle.
+outcome and trades on the HyperCore order book or by request-for-quote (RFQ). A **combo** is several
+outcomes in one position that pays in full only if every leg wins, and trades only by RFQ. In an RFQ,
+market makers compete to quote yours, you take the best price with one signature, and Totalis holds the
+position in its vault on HyperEVM until the markets settle.
 
-You can also put Totalis in your own frontend, where your users trade with their own wallets:
-[Build on Totalis](/hyperliquid/build/overview).
+## Start here
 
 <CardGroup cols={3}>
-  <Card title="Quickstart" icon="rocket" href="/hyperliquid/quickstart">
+  <Card title="Trader bot" icon="rocket" href="/hyperliquid/quickstart">
     A key, your first reads and your first quotes.
   </Card>
-  <Card title="API reference" icon="code" href="/hyperliquid/api-reference/introduction">
-    Every endpoint and stream, with request and response shapes.
-  </Card>
-  <Card title="Market making" icon="chart-candlestick" href="/hyperliquid/guides/market-making">
+  <Card title="Market maker" icon="chart-candlestick" href="/hyperliquid/guides/market-making">
     Quote RFQs, confirm fills and earn the spread.
+  </Card>
+  <Card title="Partner frontend" icon="laptop-code" href="/hyperliquid/build/overview">
+    Put Totalis in your own frontend, where your users trade with their own wallets.
   </Card>
 </CardGroup>
 
@@ -34,22 +33,26 @@ curl "https://hip4-api.totalis.trade/v1/markets?limit=3"
 ```
 
 Market reads, RFQ reads and [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) are public. Every
-other account, trading and maker route needs an API key or a [wallet session](/hyperliquid/build/partner-frontend#sessions). Start with the [Quickstart](/hyperliquid/quickstart).
+other account, trading and maker route needs an API key or a [wallet session](/hyperliquid/build/partner-frontend#sessions).
 
 ## How it works
 
 <Steps>
   <Step title="Ask for quotes">
-    [Create an RFQ](/hyperliquid/api-reference/rfqs/create-rfq) with your legs and a stake. Every
-    maker sees it at once.
+    You [create an RFQ](/hyperliquid/api-reference/rfqs/create-rfq) with your legs and a stake. Every
+    maker receives `RFQ_CREATED` at once.
   </Step>
   <Step title="Makers compete">
-    Each maker answers with a `payout`: what the position pays if every leg wins. Quotes reach you
-    live on the [WebSocket](/hyperliquid/guides/realtime).
+    Each maker [creates a quote](/hyperliquid/api-reference/quotes/create-quote) with a `payout`: what
+    the position pays if every leg wins. The best quote reaches you live as `QUOTE_CREATED` on the
+    [WebSocket](/hyperliquid/guides/realtime).
   </Step>
   <Step title="Accept and fill">
-    Sign the quote you want and [accept it](/hyperliquid/api-reference/quotes/accept-quote). The maker
-    has 2 seconds to confirm or decline. Totalis puts the trade on-chain and pays the gas.
+    You sign the quote and [accept it](/hyperliquid/api-reference/quotes/accept-quote). The maker receives
+    `QUOTE_ACCEPTED` and [confirms](/hyperliquid/api-reference/quotes/confirm-quote) with a signature, or
+    declines, before the [confirm deadline](/hyperliquid/limits-and-fees#limits). The accept response
+    carries the maker's answer. Totalis puts the trade on-chain and pays the gas, and the maker backs the
+    position from the maker vault.
   </Step>
   <Step title="Settle, or cash out first">
     When the markets resolve, Totalis settles the position and pays a win into your vault balance.
@@ -58,20 +61,6 @@ other account, trading and maker route needs an API key or a [wallet session](/h
   </Step>
 </Steps>
 
-## Both sides of a trade
-
-| Step | Taker | Maker |
-| --- | --- | --- |
-| 1 | [Create RFQ](/hyperliquid/api-reference/rfqs/create-rfq): legs and a stake. | Receives `RFQ_CREATED`. |
-| 2 | Receives `QUOTE_CREATED`. | [Create quote](/hyperliquid/api-reference/quotes/create-quote): the payout. |
-| 3 | [Accept quote](/hyperliquid/api-reference/quotes/accept-quote) with a signature. | Receives `QUOTE_ACCEPTED`. |
-| 4 | The accept response carries the maker's answer. | [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) with a signature, or decline. |
-| 5 | Holds the position. | Backs it from the maker vault. |
-
-Your USDC sits in your Totalis wallet and the vault contract. The vault moves funds only with a
-signature from the funds' owner. You do not need to deposit before you trade: once your wallet has approved its USDC for entries, an accept
-pulls any shortfall from your wallet, and the SDK asks for the approval when it is short. Winnings are claimed for you.
-
 ## The essentials
 
 | | |
@@ -79,42 +68,25 @@ pulls any shortfall from your wallet, and the SDK asks for the approval when it 
 | Base URL | `https://hip4-api.totalis.trade`, on HyperEVM (chain ID `999`) |
 | Auth | `Authorization: Bearer <key>` ([Authentication](/hyperliquid/authentication)). Market reads and the deployment need no key. |
 | Amounts | Strings in USDC atomic units: `"25000000"` is 25 USDC |
+| Funds | Your USDC sits in your Totalis wallet and the vault contract. The vault moves funds only with a signature from the funds' owner. |
+| Deposits | Not needed before you trade. Once your wallet has approved its USDC for entries, an accept pulls any shortfall from your wallet. The SDK asks for the approval when it is short. Winnings are claimed for you. |
 | Gas | Totalis pays it for takers. Makers pay their own, in HYPE. |
 | Separate from Solana | The [Solana API](/solana/quickstart) has its own keys and endpoints |
 
-## Core concepts
+## Learn more
 
-<CardGroup cols={2}>
-  <Card title="Trading" icon="route" href="/hyperliquid/guides/trading">
-    Open a position, cash it out, and how settlement pays.
-  </Card>
-  <Card title="Maker collateral" icon="vault" href="/hyperliquid/guides/collateral">
-    What backs a quote, and how correlated positions lower it.
-  </Card>
-  <Card title="Real time" icon="tower-broadcast" href="/hyperliquid/guides/realtime">
-    One socket for every RFQ, quote, fill and balance change.
-  </Card>
-  <Card title="Authentication & signing" icon="key" href="/hyperliquid/authentication">
-    Scoped keys and the signatures that move funds.
-  </Card>
-  <Card title="Limits" icon="scale-balanced" href="/hyperliquid/limits-and-fees">
-    Fees, timings, sizes and rate limits.
-  </Card>
-  <Card title="Glossary" icon="book" href="/hyperliquid/glossary">
-    The terms the API uses.
-  </Card>
-</CardGroup>
-
-## Need help?
-
-<CardGroup cols={2}>
-  <Card title="Email the founders" icon="envelope" href="mailto:founders@totalis.trade">
-    Partner access, SDK access and liquidity.
-  </Card>
-  <Card title="Errors" icon="triangle-exclamation" href="/hyperliquid/errors#codes">
-    Every code, and which to retry.
-  </Card>
+<CardGroup cols={3}>
+  <Card title="Trading" icon="route" href="/hyperliquid/guides/trading" />
+  <Card title="Real time" icon="tower-broadcast" href="/hyperliquid/guides/realtime" />
+  <Card title="Authentication & signing" icon="key" href="/hyperliquid/authentication" />
+  <Card title="Maker collateral" icon="vault" href="/hyperliquid/guides/collateral" />
+  <Card title="API reference" icon="code" href="/hyperliquid/api-reference/introduction" />
+  <Card title="Limits" icon="scale-balanced" href="/hyperliquid/limits-and-fees" />
+  <Card title="Glossary" icon="book" href="/hyperliquid/glossary" />
+  <Card title="Errors" icon="triangle-exclamation" href="/hyperliquid/errors#codes" />
   <Card title="Service status" icon="signal" href="https://status.totalis.trade">
     Live status of the app, API, streams, market data and settlement, with incidents and planned maintenance.
   </Card>
 </CardGroup>
+
+Partner access, SDK access and liquidity: [email the founders](mailto:founders@totalis.trade).

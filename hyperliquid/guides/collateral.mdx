@@ -4,21 +4,22 @@ icon: 'vault'
 description: 'What backs your quotes: the maker vault, every capital field and how it moves, and collateral reduction, which lowers your requirement to what your open positions can lose together.'
 ---
 
-Every position you confirm is backed by your maker vault. When you fill, the vault locks that
-position's worst case: what you pay if every leg wins. Positions that cannot all win at once still
-lock in full until you run a **collateral reduction**. A reduction lowers your requirement to what
-your whole book can lose together ([What a reduction nets](#what-a-reduction-nets)).
+Your maker vault backs every position you confirm. Each fill locks that position's worst case: what you pay if
+every leg wins. Positions that cannot all win at once still lock in full until you run a **collateral reduction**,
+which lowers your requirement to what your whole book can lose together ([What a reduction nets](#what-a-reduction-nets)).
 
 <img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-collateral-light.png" alt="Two positions on the same tournament, only one of which can win: backed one by one they lock 13,000, reduced they lock 8,000" />
 <img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-collateral-dark.png" alt="Two positions on the same tournament, only one of which can win: backed one by one they lock 13,000, reduced they lock 8,000" />
 
-In the picture you back two positions on one tournament winner market. Only one team can win. Backed
-one by one they lock 13,000 USDC. After a reduction they lock 8,000, the larger of the two.
+In the picture you back two positions on one tournament winner market, where only one team can win. Backed
+one by one they lock 13,000 USDC. After a reduction they lock 8,000, the larger of the two
+([One tournament winner question](#one-tournament-winner-question) works it through).
 
 ## Your capital
 
-[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) reads your maker vault's
-lanes from the chain, plus the fills Totalis holds for you that are not yet on-chain. All amounts are atomic USDC.
+[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) reads your maker vault's lanes from the
+chain, plus your confirmed fills not yet on-chain. Re-read it on every `MAKER_CAPITAL_UPDATED` on the
+[maker channel](/hyperliquid/api-reference/websocket/maker). All amounts are atomic USDC.
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/capital \
@@ -73,8 +74,6 @@ curl https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/capital \
 
 Every amount is `null` when it cannot be read, never `0` in its place.
 
-Re-read capital on every `MAKER_CAPITAL_UPDATED` on the [maker channel](/hyperliquid/api-reference/websocket/maker).
-
 ## How each step moves it
 
 | When | What changes |
@@ -88,38 +87,137 @@ Re-read capital on every `MAKER_CAPITAL_UPDATED` on the [maker channel](/hyperli
 | You buy a position back (`SELL_BACK`) | The price comes out of `vault_gross`. The net stake leaves `stake_escrow`, so it is yours again. The position closes as above. |
 | You deposit or withdraw | `vault_gross` moves. A withdrawal executes only if its amount is within `free_collateral` at that time. |
 
-The profit fee comes out of the taker's winnings, not your vault. The entry fee comes out of the
-taker's stake before it reaches you. Rates are on [Limits](/hyperliquid/limits-and-fees).
+Fees never come from your vault. The entry fee comes off the taker's stake before it reaches you, and the profit
+fee out of the taker's winnings. Rates are on [Limits](/hyperliquid/limits-and-fees).
 
 ## When collateral is checked
 
-A quote reserves nothing until you confirm it. From your confirm until the fill lands on-chain or its
-`expiry` passes, the fill holds what it can cost you against your capacity.
+A quote reserves nothing. From your confirm until the fill lands on-chain or its `expiry` passes, the fill holds
+what it can cost you:
 
 | Confirm | Holds |
 | --- | --- |
 | Entry | Its worst case, `payout - net stake`. |
 | `SELL_BACK` | Its `price`, less the position's net stake and the worst case it releases. Never below zero: a buyback that frees capital holds nothing. |
 
-Each entry and `SELL_BACK` confirm is checked against `free_collateral` less the fills you confirmed that are not yet on-chain. If
-several of your quotes are accepted at once, a later confirm can fail with `QUOTE_CAPACITY_EXCEEDED`, and
-nothing fills. Quote only what `MAKER_QUOTE` covers. A maker whose free capital is short of its
-requirement, but whose vault still covers stakes and owed winnings, can still buy back a position whose close
-restores its coverage.
+- Each entry and `SELL_BACK` confirm is checked against `free_collateral` less the fills you confirmed that are
+  not yet on-chain. If several of your quotes are accepted at once, a later confirm can fail with
+  `QUOTE_CAPACITY_EXCEEDED`, and nothing fills. Quote only what `MAKER_QUOTE` covers.
+- A maker whose free capital is short of its requirement, but whose vault still covers stakes and owed winnings,
+  can still buy back a position whose close restores its coverage.
+- The contract checks again when the trade lands, and a fill it refuses ends `FAILED`, even after `ACCEPTED`.
+  The confirm check is skipped while Totalis's view of the chain lags, and then the vault decides.
 
-The contract checks again when the trade lands, and a fill it refuses ends `FAILED`. That can still happen
-after `ACCEPTED`: the confirm check is skipped while Totalis's view of the chain lags, and the vault decides.
+## Reduce collateral
+
+A reduction certifies the gap between `gross_open` and the most your book can lose
+([What a reduction nets](#what-a-reduction-nets)) as your `discount`. You run it headless, and Totalis neither runs
+it for you nor pays its gas:
+
+- The API calls use a maker key with the [maker collateral scopes](/hyperliquid/authentication#scopes)
+  (`COLLATERAL_SCOPES` in the SDK), not the quoting bot's key.
+- A wallet that holds HYPE signs the certificate transaction. Your maker wallet works.
+
+With the SDK, `reduceCollateral` runs all four steps below ([SDK](/hyperliquid/sdk/making#manage-collateral)):
+
+```ts
+import { createMaker } from "@totalis/hip4-client/maker";
+import { createWalletClient, defineChain, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+const wallet = privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`);
+const hyperEvm = defineChain({
+  id: 999, name: "HyperEVM", nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.hyperliquid.xyz/evm"] } },
+});
+const walletClient = createWalletClient({ account: wallet, chain: hyperEvm, transport: http() });
+const maker = createMaker({
+  environment: "production", apiKey: process.env.TOTALIS_COLLATERAL_KEY!, makerId: process.env.TOTALIS_MAKER_ID!, signer: wallet,
+});
+const { job, submitted } = await maker.reduceCollateral({
+  signTransaction: async (call) =>
+    walletClient.signTransaction(await walletClient.prepareTransactionRequest({ to: call.to, data: call.data, value: 0n })),
+});
+```
+
+`id` is `chain_id` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment). The collateral key
+holds `vault:write` and `operations:submit`. Over the API, the same flow is:
+
+<Steps>
+  <Step title="Start a job">
+    [Create collateral reduction](/hyperliquid/api-reference/makers/create-collateral-reduction).
+    It takes no body. You get a `job_id` and `next_eligible_at`, the earliest time a new discount
+    can land.
+
+    ```bash
+    curl -X POST https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/collateral-reductions \
+      -H "Authorization: Bearer $TOTALIS_COLLATERAL_KEY" \
+      -H "Idempotency-Key: 01998713-2f4a-7c3e-9b1d-6a0e4f5c8d20"
+    ```
+
+    ```json
+    {
+      "job_id": "01998713-2f4a-7c3e-9b1d-6a0e4f5c8d21",
+      "status": "QUEUED",
+      "next_eligible_at": "2026-09-26T14:07:00Z",
+      "status_url": "/v1/makers/7/collateral-reductions/01998713-2f4a-7c3e-9b1d-6a0e4f5c8d21"
+    }
+    ```
+  </Step>
+  <Step title="Wait for the certificate">
+    Follow `COLLATERAL_REDUCTION_UPDATED` on the maker channel, or poll
+    [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction), until
+    `status` is `DURABLE`. The job then holds a `transaction`: `to`, `data`, `value` and `chain_id`
+    for one call to the vault.
+  </Step>
+  <Step title="Sign and submit it">
+    Sign that call as an EIP-1559 (type 2) transaction to the vault on this chain, with zero value and
+    exactly the job's calldata, from any wallet that holds HYPE for gas. Send it to
+    [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction)
+    with the job's `operation_id` and the same `Idempotency-Key` that created the job, before the
+    job's `expiry`. Totalis checks the transaction matches the job and broadcasts it. It never holds
+    that wallet's key or picks its nonce.
+
+    ```bash
+    curl https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/operations/$OPERATION_ID/self-funded-transaction \
+      -H "Authorization: Bearer $TOTALIS_COLLATERAL_KEY" \
+      -H "Idempotency-Key: 01998713-2f4a-7c3e-9b1d-6a0e4f5c8d20" \
+      -H "Content-Type: application/json" \
+      -d '{ "signed_transaction": "0x02f8d4..." }'
+    ```
+  </Step>
+  <Step title="Collect the headroom">
+    When the transaction lands, `MAKER_CAPITAL_UPDATED` follows. `discount` is higher,
+    `requirement` lower, and `free_collateral` higher by the same amount. No funds move.
+  </Step>
+</Steps>
+
+| Job `status` | Meaning |
+| --- | --- |
+| `QUEUED` | Waiting for `next_eligible_at`. |
+| `SOLVING` | Computing your book's worst case. |
+| `DURABLE` | The certificate is signed and `transaction` is ready. Your requirement drops only once it lands. |
+| `NO_IMPROVEMENT` | Your book has nothing to net. Nothing to submit. |
+| `FAILED` | No certificate. `reason` says why. Start a new job. |
+
+- One job runs per maker at a time. Creating another while one is open returns the open one.
+- A new discount only ever raises the old one. It never undoes a larger discount still in force.
+- New fills lock in full, and closing positions use the discount up ([After a reduction](#after-a-reduction)).
+- `COLLATERAL_REDUCTION_UNAVAILABLE` means reductions are switched off for this vault right now. Retry later.
+
+### Undo a discount
+
+Your wallet can call `resetDiscount` on the vault at any time. It sets `discount` to zero, so every
+open position locks in full again. It can only raise your requirement, never lower it.
 
 ## What a reduction nets
 
-A reduction answers one question: across every way your markets can resolve, what is the most your
-open positions can cost you at the same time? At full credit, your `requirement` drops to that amount. The
-examples below assume a `floor_bps` of 0 and a reduction small enough to land whole
-([After a reduction](#after-a-reduction)).
+A reduction finds the most your open positions can cost you at the same time, across every way your markets can
+resolve. At full credit, your `requirement` drops to that amount. The examples below assume a `floor_bps` of 0 and
+a reduction small enough to land whole ([After a reduction](#after-a-reduction)).
 
-Each position costs at most its worst case, `payout - net stake`, the amount it adds to `gross_open`.
-A position that loses costs nothing. You keep its stake, but that stake is already held in
-`stake_escrow`, so it never offsets another position's cost.
+Each position costs at most its worst case, `payout - net stake`, the amount it adds to `gross_open`. A position
+that loses costs nothing. Its stake is already held in `stake_escrow`, so it never offsets another position's cost.
 
 Two positions net only when their markets are linked. Three links count:
 
@@ -180,15 +278,13 @@ three positions on the same tournament:
 
 The shortcut: add every `NO` worst case on the question, then add the largest `YES - NO` of any one
 outcome if it is above zero. Here that is `2,000 + (8,000 - 0) = 10,000`. The reduction always counts
-the case where none of the listed outcomes wins, so a team listed later cannot break the bound.
-
-The picture at the top of this page is the same tournament with only A and B: 13,000 backed one by
-one, 8,000 after a reduction.
+the case where none of the listed outcomes wins, so a team listed later cannot break the bound. The picture at
+the top of the page is this tournament with only A and B.
 
 ### Combos
 
-A combo can never cost more than any one of its legs lets it. The reduction charges each combo to one
-of its legs, picks the legs that free the most, and nets those legs as above. You back two combos:
+A combo never costs more than any one of its legs lets it. The reduction charges each combo to one of its legs,
+picking the legs that free the most, and nets those legs as above. You back two combos:
 
 | Position | Legs | Worst case |
 | --- | --- | --- |
@@ -220,17 +316,17 @@ tournament outcome nets with the rest of that tournament the same way a one-leg 
 | A spread or over/under, and the winner of the same game | They settle under different rules, such as when a game is abandoned. |
 | Outcomes Totalis cannot confirm belong to one tournament winner question | Without a confirmed single-winner question, each outcome backs on its own. |
 
-Treating linked markets as independent can only overstate your worst case. A reduction never lowers
-your requirement below what your book can actually lose.
+Treating linked markets as independent can only overstate your worst case. A reduction never lowers your
+requirement below what your book can actually lose.
 
 ### After a reduction
 
-The freed USDC stays in your maker vault as `free_collateral`. It can back any new fill, in any
-market, or be withdrawn. A position you fill after the reduction locks its full worst case, even if
-it would net with your book. Run another reduction to net it.
+The freed USDC stays in your maker vault as `free_collateral`, to back any new fill in any market or be
+withdrawn. A position you fill after the reduction locks its full worst case, even if it would net with your
+book. Run another reduction to net it.
 
-When a position closes, its credit leaves with it. `discount` falls by the part of the position's
-worst case that it did not cost you:
+When a position closes, its credit leaves with it. `discount` falls by the part of its worst case that it did not
+cost you:
 
 | The position | `discount` falls by |
 | --- | --- |
@@ -248,121 +344,16 @@ Take the tournament above, with `discount` at 5,000 and `requirement` at 10,000:
 
 After buying back C you lock 2,000 more than your book can lose, until your next reduction.
 
-One reduction raises `discount` by at most a capped share of `gross_open`, and positions that close
-between the job's snapshot and its landing shrink what it adds. A large book can take several
-reductions to reach its full credit. `requirement` never drops below the `floor_bps` share of
-`gross_open`.
-
-## Reduce collateral
-
-A reduction looks at every open position you back, finds the most your book can lose under any way
-the markets can resolve, and certifies the difference as your `discount`. You submit that
-certificate on-chain from a wallet that pays the gas. Totalis does not run reductions for you, and
-it does not pay their gas. It runs headless: the API calls use a maker key with the
-[maker collateral scopes](/hyperliquid/authentication#scopes) (`COLLATERAL_SCOPES` in the SDK), and a wallet that
-holds HYPE signs the certificate transaction. Your maker wallet works.
-
-```ts
-import { createMaker } from "@totalis/hip4-client/maker";
-import { createWalletClient, defineChain, http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
-
-const wallet = privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`);
-const hyperEvm = defineChain({
-  id: 999, name: "HyperEVM", nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.hyperliquid.xyz/evm"] } },
-});
-const walletClient = createWalletClient({ account: wallet, chain: hyperEvm, transport: http() });
-const maker = createMaker({
-  environment: "production", apiKey: process.env.TOTALIS_COLLATERAL_KEY!, makerId: process.env.TOTALIS_MAKER_ID!, signer: wallet,
-});
-const { job, submitted } = await maker.reduceCollateral({
-  signTransaction: async (call) =>
-    walletClient.signTransaction(await walletClient.prepareTransactionRequest({ to: call.to, data: call.data, value: 0n })),
-});
-```
-
-`id` is `chain_id` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment). Use your collateral key,
-not the quoting bot's: it holds `vault:write` and `operations:submit`. The steps below are the same flow over the API.
-
-<Steps>
-  <Step title="Start a job">
-    [Create collateral reduction](/hyperliquid/api-reference/makers/create-collateral-reduction).
-    It takes no body. You get a `job_id` and `next_eligible_at`, the earliest time a new discount
-    can land.
-
-    ```bash
-    curl -X POST https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/collateral-reductions \
-      -H "Authorization: Bearer $TOTALIS_COLLATERAL_KEY" \
-      -H "Idempotency-Key: 01998713-2f4a-7c3e-9b1d-6a0e4f5c8d20"
-    ```
-
-    ```json
-    {
-      "job_id": "01998713-2f4a-7c3e-9b1d-6a0e4f5c8d21",
-      "status": "QUEUED",
-      "next_eligible_at": "2026-09-26T14:07:00Z",
-      "status_url": "/v1/makers/7/collateral-reductions/01998713-2f4a-7c3e-9b1d-6a0e4f5c8d21"
-    }
-    ```
-  </Step>
-  <Step title="Wait for the certificate">
-    Follow `COLLATERAL_REDUCTION_UPDATED` on the maker channel, or poll
-    [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction), until
-    `status` is `DURABLE`. The job then holds a `transaction`: `to`, `data`, `value` and `chain_id`
-    for one call to the vault.
-  </Step>
-  <Step title="Sign and submit it">
-    Sign that call as an EIP-1559 (type 2) transaction to the vault on this chain, with zero value and
-    exactly the job's calldata. Any wallet that holds HYPE for gas can send it; your maker wallet works. Send it to
-    [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction)
-    with the job's `operation_id` and the same `Idempotency-Key` that created the job, before the
-    job's `expiry`. Totalis checks the transaction matches the job and broadcasts it. It never holds
-    that wallet's key or picks its nonce.
-
-    ```bash
-    curl https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/operations/$OPERATION_ID/self-funded-transaction \
-      -H "Authorization: Bearer $TOTALIS_COLLATERAL_KEY" \
-      -H "Idempotency-Key: 01998713-2f4a-7c3e-9b1d-6a0e4f5c8d20" \
-      -H "Content-Type: application/json" \
-      -d '{ "signed_transaction": "0x02f8d4..." }'
-    ```
-  </Step>
-  <Step title="Collect the headroom">
-    When the transaction lands, `MAKER_CAPITAL_UPDATED` follows. `discount` is higher,
-    `requirement` lower, and `free_collateral` higher by the same amount. No funds move: the freed
-    USDC stays in your maker vault, ready to back fills or be withdrawn.
-  </Step>
-</Steps>
-
-| Job `status` | Meaning |
-| --- | --- |
-| `QUEUED` | Waiting for `next_eligible_at`. |
-| `SOLVING` | Computing your book's worst case. |
-| `DURABLE` | The certificate is signed and `transaction` is ready. Your requirement drops only once it lands. |
-| `NO_IMPROVEMENT` | Your book has nothing to net. Nothing to submit. |
-| `FAILED` | No certificate. `reason` says why. Start a new job. |
-
-- One job runs per maker at a time. Creating another while one is open returns the open one.
-- A new discount only ever raises the old one. It never undoes a larger discount still in force.
-- New fills lock in full, and closing positions use the discount up ([After a reduction](#after-a-reduction)).
-  [The TypeScript SDK](/hyperliquid/sdk/making)'s `reduceCollateral` runs all four steps.
-- `COLLATERAL_REDUCTION_UNAVAILABLE` means reductions are switched off for this vault right now.
-  Retry later.
-
-### Undo a discount
-
-Your wallet can call `resetDiscount` on the vault at any time. It sets `discount` to zero, so every
-open position locks in full again. It can only raise your requirement, never lower it.
+One reduction raises `discount` by at most a capped share of `gross_open`, and positions that close between the
+job's snapshot and its landing shrink what it adds. A large book can take several reductions to reach its full
+credit. `requirement` never drops below the `floor_bps` share of `gross_open`.
 
 ## Move maker funds
 
-Your wallet calls the vault directly and pays the gas in HYPE. Totalis does not relay these.
-[Fund and withdraw](/hyperliquid/guides/market-making#fund-and-withdraw)
-runs each call headless with the SDK. The
-vault is `vault_address` and USDC is `usdc.address` in
-[Get deployment](/hyperliquid/api-reference/deployment/get-deployment). Every `amount` is atomic USDC
-(6 decimals).
+Your wallet calls the vault directly and pays the gas in HYPE. Totalis does not relay these. The vault is
+`vault_address` and USDC is `usdc.address` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment).
+Every `amount` is atomic USDC (6 decimals). To build each call with the SDK, use `maker.controller()`
+([Fund and withdraw](/hyperliquid/guides/market-making#fund-and-withdraw)).
 
 ```solidity
 interface ITotalisMakerVault {
@@ -385,10 +376,8 @@ interface ITotalisMakerVault {
 | `resetDiscount` | Your maker wallet, or Totalis's guardian | Sets your collateral discount to zero. |
 | `makerOf` | Anyone, as a view call | Your maker ID, or `0` for a wallet without a maker. |
 
-A call from a wallet the table doesn't list reverts `Unauthorized()`. Every call that changes state
-reverts `NoMaker()` for an unknown `makerId`.
-While the vault is paused, `depositMaker` and `withdrawMaker` revert `Paused()`; `resetDiscount` still
-works.
-
-The [SDK](/hyperliquid/sdk/making)'s `maker.controller()` builds each call for your wallet to
-send.
+| Revert | When |
+| --- | --- |
+| `Unauthorized()` | The call comes from a wallet the table doesn't list. |
+| `NoMaker()` | Any call that changes state, for an unknown `makerId`. |
+| `Paused()` | `depositMaker` or `withdrawMaker` while the vault is paused. `resetDiscount` still works. |

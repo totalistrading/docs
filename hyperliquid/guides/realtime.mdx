@@ -1,13 +1,12 @@
 ---
 title: 'Real time'
 icon: 'tower-broadcast'
-description: 'Follow your trades and your maker live: which socket to open, how a connection runs from snapshot to resume, what arrives at each step of a trade, and a client that reconnects without missing an event.'
+description: 'Follow your trades and your maker live: which socket to open, snapshot then resume, and a client that reconnects without missing an event.'
 ---
 
-You hold one WebSocket open for everything that happens to your account or your maker: RFQs, quotes,
-acceptances, on-chain operations, positions and balances. It starts with a snapshot of your state,
-then streams every change in order. Each change carries a cursor, so a dropped connection resumes
-where it stopped.
+One WebSocket carries everything that happens to your account or your maker: RFQs, quotes, acceptances,
+on-chain operations, positions and balances. It sends a snapshot, then every change in order, each with a cursor
+you resume from after a drop.
 
 <img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-realtime-light.png" alt="Your bot connects with its key, takes a snapshot, applies events in order, and resumes from its saved place after a drop" />
 <img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-realtime-dark.png" alt="Your bot connects with its key, takes a snapshot, applies events in order, and resumes from its saved place after a drop" />
@@ -20,18 +19,18 @@ where it stopped.
 | A market maker | `wss://hip4-ws.totalis.trade/v1/stream` | [`maker`](/hyperliquid/api-reference/websocket/maker) | A key for the maker with the [maker scopes](/hyperliquid/authentication#scopes) |
 | A browser showing live prices | `wss://hip4-ws.totalis.trade/v1/market-stream` | [`market`](/hyperliquid/api-reference/websocket/market-data) | None. Browser origins only. |
 
-A maker that also trades as a taker opens two connections, one per key. Server integrations price from
-their own Hyperliquid feed and read the market catalog over
-[List markets](/hyperliquid/api-reference/markets/list-markets). The market data socket is for apps.
+- A maker that also trades as a taker opens two connections, one per key.
+- The market data socket is for apps. Server integrations price from their own Hyperliquid feed and read the
+  market catalog over [List markets](/hyperliquid/api-reference/markets/list-markets).
 
 ## How a connection runs
 
 <Steps>
   <Step title="Connect">
-    Open the socket with the `totalis.realtime.v2` subprotocol and your key as
-    `Authorization: Bearer <key>` on the upgrade. A browser cannot set that header, so it sends a
-    second subprotocol, `auth.<token in base64url without = padding>`, instead, from an allowed origin. The token is
-    your API key or wallet session token.
+    Open the socket with the `totalis.realtime.v2` subprotocol and `Authorization: Bearer <key>` on the
+    upgrade. A browser cannot set that header. It sends a second subprotocol instead,
+    `auth.<token in base64url without = padding>`, from an allowed origin. The token is your API key or
+    wallet session token.
   </Step>
   <Step title="Subscribe">
     Send one `subscribe` frame. Include your saved `cursor` if you have one. The server answers with
@@ -48,17 +47,16 @@ their own Hyperliquid feed and read the market catalog over
   </Step>
   <Step title="Resume">
     After a drop, reconnect and subscribe with your saved cursor. On `REPLAY` you get only the
-    events you missed. Resuming with an API key needs the `replay:read` scope: without it the
+    events you missed. Resuming with an API key needs the `replay:read` scope. Without it, every
     reconnect closes with `SUBSCRIPTION_DENIED`, including the SDK's automatic one.
   </Step>
 </Steps>
 
-The server sends a WebSocket ping every `heartbeat_interval_ms`. WebSocket libraries answer with a
-pong on their own. There is no unsubscribe: to change the subscription, open a new connection.
+- The server sends a WebSocket ping every `heartbeat_interval_ms`. WebSocket libraries answer with a pong on
+  their own.
+- There is no unsubscribe. To change the subscription, open a new connection.
 
 ## One trade on the socket
-
-The same trade, seen from each side:
 
 | Moment | Account channel (taker) | Maker channel | You do |
 | --- | --- | --- | --- |
@@ -67,25 +65,23 @@ The same trade, seen from each side:
 | A quote leaves | `QUOTE_REMOVED` | | Taker: drop it |
 | The taker accepts | The accept response holds the maker's answer | `QUOTE_ACCEPTED`, with a `deadline` | Maker: [confirm](/hyperliquid/api-reference/quotes/confirm-quote) before `deadline` |
 | The RFQ ends | `RFQ_ACCEPTED`, `RFQ_CANCELLED` or `RFQ_FAILED` | The same | Maker: stop quoting it |
-| A wallet-funded accept is confirmed | `WALLET_FUNDING_UPDATED` | | Taker: send any HyperCore bridge on the `ACCEPTED` answer, within 4 seconds of sending the accept |
+| A wallet-funded accept is confirmed | `WALLET_FUNDING_UPDATED` | | Taker: send any HyperCore bridge on the `ACCEPTED` answer, within the [bridge window](/hyperliquid/limits-and-fees#limits) |
 | The trade lands | `OPERATION_UPDATED` to `COMMITTED` | | Taker: the position is on-chain |
 | The position opens | `POSITION_OPENED` | `POSITION_OPENED` | Read the position |
 | Capital moves | `VAULT_BALANCE_CHANGED`, `WALLET_BALANCE_CHANGED` | `MAKER_CAPITAL_UPDATED` | Re-read balances or [capital](/hyperliquid/api-reference/makers/get-maker-capital) |
 | It settles or closes | `POSITION_SETTLED`, `POSITION_CLOSED` | The same | Read the position |
 
-An RFQ that reaches `expires_at` sends no event. Track it yourself.
-
-Position, capital and wallet balance events are pointers. They name what changed and the block it
-changed in, not the new state. Read [Get position](/hyperliquid/api-reference/positions/get-position),
-[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) or
-[Get balances](/hyperliquid/api-reference/account/get-balances) when one arrives.
-
-Every event type and payload: [Account channel](/hyperliquid/api-reference/websocket/account) and
-[Maker channel](/hyperliquid/api-reference/websocket/maker).
+- An RFQ that reaches `expires_at` sends no event. Track it yourself.
+- Position, capital and wallet balance events are pointers: what changed and the block it changed in, not the new
+  state. Read [Get position](/hyperliquid/api-reference/positions/get-position),
+  [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) or
+  [Get balances](/hyperliquid/api-reference/account/get-balances) when one arrives.
+- Every event type and payload: [Account channel](/hyperliquid/api-reference/websocket/account) and
+  [Maker channel](/hyperliquid/api-reference/websocket/maker).
 
 ## When the server closes
 
-Every close carries an error code as its reason. Its `retry` says what to do.
+Every close the server sends carries an error code as its reason, and the code's `retry` says what to do.
 
 | Frame or close | Do |
 | --- | --- |
@@ -103,9 +99,9 @@ older than the window resumes as `RESET`. The stream is the only replay: there i
 
 ## Example
 
-A Node client that resumes, dedupes and reconnects. It uses the [`ws`](https://www.npmjs.com/package/ws)
-package, which can set the `Authorization` header. The
-[TypeScript SDK](/hyperliquid/sdk/streams) wraps all of this in `TotalisStream`.
+A Node client that resumes, dedupes and reconnects, using the [`ws`](https://www.npmjs.com/package/ws) package
+(it can set the `Authorization` header). The [TypeScript SDK](/hyperliquid/sdk/streams) wraps all of this in
+`TotalisStream`.
 
 ```javascript
 import WebSocket from "ws";

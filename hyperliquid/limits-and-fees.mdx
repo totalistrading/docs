@@ -4,52 +4,83 @@ icon: 'scale-balanced'
 description: 'Every fee, size, timing, signing window and rate limit of the Hyperliquid API.'
 ---
 
+What you pay to trade, and the sizes, deadlines and rate limits every request is held to.
+
 ## Fees
 
 | Fee | Production | Charged on |
 | --- | --- | --- |
 | Combo entry (`taker_fee_bps`) | **1.5%** | The stake, when you accept a quote. The rest of the stake is the position's net stake. |
-| Combo profit (`fee_bps`) | **1%** | The profit of a winning position at claim: what it settles at minus the net stake. A full win settles at `payout`; a leg resolved to a fraction settles lower ([Settlement](/hyperliquid/guides/trading#settlement)). A position that settles at or below its net stake pays nothing more. |
-| Single-market orders in the Totalis app | **0.1% to 0.6%** builder fee | The filled value of an order, buy or sell, that carries the Totalis builder. The rate is max(0.1%, 0.6% x (1 - price)) at the order's price, rounded down to 0.001%: 0.1% from about 83.2¢ up, 0.3% at 50¢ and 0.54% at 10¢. A limit order uses its limit price. A market order uses the best price on its side when it is sent. Some orders go without it and pay none, such as a new account's first buy. Hyperliquid also charges its own [outcome trading fee](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees). Orders you send to Hyperliquid yourself pay only Hyperliquid's fee. |
+| Combo profit (`fee_bps`) | **1%** | The profit of a winning position at claim: what it settles at minus the net stake. |
+| Single-market orders in the Totalis app | **0.1% to 0.6%** builder fee | The filled value of an order, buy or sell, that carries the Totalis builder. |
 | Deposits and withdrawals | None | A first exit to a new HyperCore account pays Hyperliquid's activation fee ([Deposits and exits](#deposits-and-exits)). |
 
 **Example:** You stake 10 USDC on a Combo with a 25 USDC payout. At production rates, the entry fee is
 0.15 USDC, leaving a net stake of 9.85 USDC. If the Combo wins in full, your profit is 15.15 USDC.
 The 1% profit fee is 0.1515 USDC, so you receive 24.8485 USDC.
 
-Combo fees are rounded down to the nearest 0.000001 USDC.
+- **Rounding.** Combo fees are rounded down to the nearest 0.000001 USDC.
+- **Profit fee.** A full win settles at `payout`. A leg resolved to a fraction settles lower
+  ([Settlement](/hyperliquid/guides/trading#settlement)). A position that settles at or below its net stake pays
+  nothing more.
+- **Fee changes.** Each quote signs the current `fee_bps` and `taker_fee_bps`. If either rate changes before you
+  accept, the accept fails. A position keeps the `fee_bps` it opened with. Read the live values from
+  [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) before you price or sign a quote.
 
-Each quote signs the current `fee_bps` and `taker_fee_bps`. If either rate changes before you accept, the
-accept fails. A position keeps the `fee_bps` it opened with. Read the live
-values from [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) before you price or sign
-a quote.
+<Accordion title="Builder fee on single-market orders">
+  - The rate is max(0.1%, 0.6% x (1 - price)) at the order's price, rounded down to 0.001%: 0.1% from about
+    83.2¢ up, 0.3% at 50¢ and 0.54% at 10¢.
+  - A limit order uses its limit price. A market order uses the best price on its side when it is sent.
+  - Some orders go without it and pay none, such as a new account's first buy.
+  - Hyperliquid also charges its own
+    [outcome trading fee](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees). Orders you send to
+    Hyperliquid yourself pay only Hyperliquid's fee.
+</Accordion>
 
 ## Limits
 
-| Trading | Value |
+### Trading
+
+| Limit | Value |
 | --- | --- |
 | Legs per RFQ | 1 to 5, strictly ascending `outcome_id`. More legs return `400 INVALID_REQUEST`. |
 | Minimum stake | Net stake (after the entry fee) of at least 0.9 USDC |
 | Maximum stake | Currently 1,000 USDC |
 | Maximum payout multiplier | 1,000x |
-| Entry RFQ open | Until the taker accepts or cancels, for at most 1 hour (`expires_at`), while the taker's [account stream](/hyperliquid/api-reference/websocket/account) is connected. It closes about 2 minutes after that stream disconnects, or after it opens if none was connected. A quote still listed stays acceptable after `expires_at`. |
-| Cash-out RFQ open | The same as an entry RFQ. It also closes once the position settles or closes. |
-| Cash-out offer in the Totalis app | The app shows the owner no offer when no bid arrives within 5 seconds of the cash-out RFQ opening. A later bid still shows while the owner keeps the cash-out open. |
-| RFQ Totalis opens for a taker | Copy trades and suggested combos: 20 seconds for an entry, 30 seconds for a cash-out. |
-| First quote on an entry RFQ | Its taker is shown no quote until 500 ms after the RFQ opens, then the best one. Makers receive the RFQ at once. Cash-out RFQs have no wait. |
-| Makers that refuse accepts | A maker that declined or timed out on 30% or more of the entry accepts it got over the last 7 days is shown to takers only when no other maker has a live quote on the RFQ. The rate divides by at least 20 accepts: refusals / max(accepts, 20). It is checked every minute, and the maker is shown again once its rate falls below 30%. |
-| Entry and cash-out quotes | Takeable until the maker replaces or cancels it or the RFQ closes. Totalis renews the quote's terms, or withdraws the quote when the deployment's fees change or its maker misses a confirm. |
-| Bridge from HyperCore into an entry (SDK) | Sent only once the accept answers `ACCEPTED`, within 4 seconds of sending the accept (`fundWindowMs`). The venue waits at least 6 seconds from the accept's arrival for wallet USDC. |
 | Confirm deadline | 2 seconds after the accept. The accept responds at most 1 second later. |
 | Settlement and claim | Automatic. Starts within about 10 seconds of the deciding leg resolving on HyperCore. |
 
-| Signing | Window |
+### RFQs and quotes
+
+| Limit | Value |
+| --- | --- |
+| Entry RFQ open | Until the taker accepts or cancels, for at most 1 hour (`expires_at`), while the taker's [account stream](/hyperliquid/api-reference/websocket/account) is connected. |
+| Cash-out RFQ open | The same as an entry RFQ. It also closes once the position settles or closes. |
+| RFQ Totalis opens for a taker | Copy trades and suggested combos: 20 seconds for an entry, 30 seconds for a cash-out. |
+| Cash-out offer in the Totalis app | The app shows the owner no offer when no bid arrives within 5 seconds of the cash-out RFQ opening. A later bid still shows while the owner keeps the cash-out open. |
+| First quote on an entry RFQ | Its taker is shown no quote until 500 ms after the RFQ opens, then the best one. Makers receive the RFQ at once. Cash-out RFQs have no wait. |
+| Makers that refuse accepts | A maker that declined or timed out on 30% or more of the entry accepts it got over the last 7 days is shown to takers only when no other maker has a live quote on the RFQ. |
+| Entry and cash-out quotes | Takeable until the maker replaces or cancels it or the RFQ closes. |
+| Bridge from HyperCore into an entry (SDK) | Sent only once the accept answers `ACCEPTED`, within 4 seconds of sending the accept (`fundWindowMs`). The venue waits at least 6 seconds from the accept's arrival for wallet USDC. |
+
+- **RFQ open.** An entry or cash-out RFQ closes about 2 minutes after the taker's account stream disconnects, or after it
+  opens if none was connected. A quote still listed stays acceptable after `expires_at`.
+- **Makers that refuse accepts.** The rate divides by at least 20 accepts: refusals / max(accepts, 20). It is checked every minute, and the
+  maker is shown again once its rate falls below 30%.
+- **Quotes.** Totalis renews a quote's terms, or withdraws the quote when the deployment's fees change or its
+  maker misses a confirm.
+
+### Signing windows
+
+| Signed message | Window |
 | --- | --- |
 | Withdrawal `Exit` | `expiry` 5 to 3,600 seconds ahead, less a 5 second margin |
 | Withdrawal payout | At most 4,500 seconds from `valid_after` to `valid_before`; `valid_before` at least 300 seconds after the `Exit` `expiry`, or after now with no `Exit` |
 | Collateral reduction `transaction` | Valid for 2 minutes after the job signs it (`expiry`) |
 
-| WebSocket and keys | Value |
+### WebSocket and keys
+
+| Limit | Value |
 | --- | --- |
 | Replay window | 24 hours. An older cursor resets to a snapshot. |
 | Snapshot | 100 items per class |
@@ -63,30 +94,33 @@ a quote.
 
 For accounts that sign in with their own wallet ([Your users' own wallets](/hyperliquid/build/partner-frontend)).
 
-| Item | Value |
+| Limit | Value |
 | --- | --- |
 | Sign-in message | 5 minutes, single use |
 | Wallet session | At most 30 days. Ends after 7 days unused. |
 | Admission consent `Expires At` | At most 1 day ahead. The SDK default is 1 hour. |
-| Withdrawals and exits to HyperCore | At least 1 USDC each. At most 10 per hour per account, together. |
+| Withdrawals, exits to HyperCore and run-off claims | At least 1 USDC each (`400 INVALID_REQUEST` on `amount` otherwise). At most 10 per hour per account, together (`429 RATE_LIMITED` with `Retry-After`). An account that signs in to the Totalis app has neither limit. |
 
 ## Partner webhooks
 
 For [partner webhooks](/hyperliquid/build/webhooks).
 
-| Item | Value |
+| Limit | Value |
 | --- | --- |
 | Timeout | 10 seconds per attempt |
-| Retry schedule | 8 attempts. The wait after each failed attempt is 5 seconds, then 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours and 10 hours: about 28 hours from first to last. After the eighth failure the event is dropped. |
+| Retry schedule | 8 attempts, about 28 hours from first to last. After the eighth failure the event is dropped. |
 | URL | `https://`, at most 2048 bytes, on a public address |
 | Replay | Every event readable with `GET /v1/partner/webhook-events` for 30 days; 60 reads a minute per partner, up to 200 events a read |
 | User account value | `GET /v1/partner/accounts/{wallet}/account-value`: 600 reads a minute per partner |
+
+The wait after each failed attempt is 5 seconds, then 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours and 10
+hours.
 
 ## Vault agents
 
 For [vault agents](/hyperliquid/build/partner-frontend#vault-agents).
 
-| Item | Value |
+| Limit | Value |
 | --- | --- |
 | Grant lifetime (`validUntil`) | In the future, at most 180 days ahead. `0` revokes. |
 | Grant `nonce` | Higher than the agent's last grant or revoke |
@@ -97,7 +131,7 @@ For [vault agents](/hyperliquid/build/partner-frontend#vault-agents).
 For every account. A sponsored deposit takes a wallet session or an API key with `funding:deposit` and
 `sponsorship:use`. A wallet that controls a maker cannot deposit.
 
-| Item | Value |
+| Limit | Value |
 | --- | --- |
 | Sponsored deposit | At least 1 USDC (0.1 USDC for a Totalis app wallet), and at most the wallet's available USDC (`409 INSUFFICIENT_WALLET_BALANCE` otherwise). At most 5 per hour per account. |
 | First exit to a new HyperCore account | At least 2 USDC. Hyperliquid takes 1 USDC to activate the account. |
@@ -106,8 +140,8 @@ For every account. A sponsored deposit takes a wallet session or an API key with
 
 ## Rate limits
 
-Over quota returns `429 RATE_LIMITED` with `Retry-After` in seconds. Each route also has a total limit
-across all callers, so you can get a `429` below these figures.
+Over quota returns `429 RATE_LIMITED` with `Retry-After` in seconds. Each route also has a total limit across
+all callers, so you can get a `429` below these figures.
 
 | Route | Per account (per maker for maker routes), per minute |
 | --- | --- |
@@ -135,34 +169,39 @@ same time.
 | Per IP address | 64 at once on each server, across every key and session it sends |
 | Maker commands | 4 at once per maker on each server for quotes, cancels, collateral reductions and self-funded transactions, and 4 more for confirms |
 | Over one of these limits | The request waits up to 0.5 seconds (0.25 seconds for a maker command), then returns `429 RATE_LIMITED` with `Retry-After: 1`. |
-| Behind your own maker commands | A quote or cancel that waits more than 2 seconds behind your other commands returns a `503` with `Retry-After`. Nothing changed. A confirm is judged when it arrives: one that arrives before its deadline waits up to 8 seconds behind them and still counts. The wait never extends the deadline. |
+| Behind your own maker commands | A quote or cancel that waits more than 2 seconds behind your other commands returns a `503` with `Retry-After`. Nothing changed. A confirm gets more room (below). |
 | While Totalis is busy | A caller holding a large share of the venue's database connections while others wait gets `429 RATE_LIMITED` at once. While the venue is saturated, any request can get a `503` with `Retry-After: 1` at once. |
+
+A confirm is judged when it arrives. One that arrives before its deadline waits up to 8 seconds behind your
+other commands and still counts. The wait never extends the deadline.
 
 ### Back off
 
-A `429` means slow down. A `503` usually means Totalis is busy or a dependency is behind, and can also mean an
+A `429` means slow down. A `503` usually means Totalis is busy or a dependency is behind. It can also mean an
 action is switched off: read `error.code`, and resend only when `error.retry` is `BACKOFF`
 ([Errors](/hyperliquid/errors#codes)). Both carry `Retry-After` in seconds, and nothing changed.
 
-- Wait at least `Retry-After`, plus up to a second at random so your clients don't resend together. If the
-  error repeats, double the wait each time, up to about 10 seconds.
-- Resend the same request, unless its code says otherwise: `EXECUTION_BACKLOG_FULL` needs a fresh quote
-  ([Errors](/hyperliquid/errors#codes) says what each code needs). On a route that takes an `Idempotency-Key`,
-  send the same key. Confirm and cancel
-  take none: resend the same body, and a repeat returns the stored answer. Don't send more requests while
-  you're being refused: a client that resends faster on errors keeps itself refused.
+1. Wait at least `Retry-After`, plus up to a second at random so your clients don't resend together. If the
+   error repeats, double the wait each time, up to about 10 seconds.
+2. Resend the same request, unless its code says otherwise ([Errors](/hyperliquid/errors#codes) says what each
+   code needs). `EXECUTION_BACKLOG_FULL`, for example, needs a fresh quote.
+3. On a route that takes an `Idempotency-Key`, send the same key. Confirm and cancel take none: resend the same
+   body, and a repeat returns the stored answer.
+
+- Don't send more requests while you're being refused. A client that resends faster on errors keeps itself
+  refused.
 - Pull many quotes with one [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes) request,
   not one request per quote. It leaves any quote whose acceptance awaits your answer: confirm or decline those
   before their deadline.
-- A confirm has a 2 second deadline. Resend one that got a `503` only while its deadline hasn't passed.
+- Resend a confirm that got a `503` only while its 2 second deadline hasn't passed.
 - The SDK does this by default ([Retries](/hyperliquid/sdk/resume-and-retry#retries)).
 
 ### Without a credential
 
 Reads that send no credential, such as market reads and
-[Get deployment](/hyperliquid/api-reference/deployment/get-deployment), have no per-account quota.
-They are best effort. On a `429` or `503`, wait `Retry-After` seconds before you resend, and back off
-exponentially when a response has no `Retry-After`.
+[Get deployment](/hyperliquid/api-reference/deployment/get-deployment), have no per-account quota. They are best
+effort. On a `429` or `503`, wait `Retry-After` seconds before you resend. Back off exponentially when a response
+has no `Retry-After`.
 
 | Limit | Value |
 | --- | --- |

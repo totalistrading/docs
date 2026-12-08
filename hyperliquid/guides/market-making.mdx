@@ -4,11 +4,12 @@ icon: 'chart-candlestick'
 description: 'Quote every RFQ, confirm accepted quotes before the deadline, back the positions from your maker vault, and buy back cash-outs.'
 ---
 
-Any Totalis account can make markets. You need a maker account opened from your Totalis wallet, USDC
-in its maker vault to back what you fill, a little HYPE for gas, a key for the maker, and a bot that
-holds the [maker channel](/hyperliquid/api-reference/websocket/maker) open. You see every RFQ, quote the ones you
-want, and earn the difference between what you quote and what the outcomes are worth. To have an AI assistant
-write the bot, start from [Build a maker bot with AI](/hyperliquid/guides/build-with-ai).
+Any Totalis account can make markets. Your bot quotes the RFQs you want, confirms the fills takers accept, and
+backs them from your maker vault. You earn the difference between what you quote and what the outcomes are worth.
+
+You need a maker account opened from your Totalis wallet, USDC in its maker vault, a little HYPE for gas, a maker
+key, and a bot that holds the [maker channel](/hyperliquid/api-reference/websocket/maker) open. To have an AI
+assistant write the bot, start from [Build a maker bot with AI](/hyperliquid/guides/build-with-ai).
 
 <img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-market-maker-light.png" alt="An RFQ arrives, the maker quotes a payout, signs a confirm when the taker accepts, backs the position, and the position settles" />
 <img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-market-maker-dark.png" alt="An RFQ arrives, the maker quotes a payout, signs a confirm when the taker accepts, backs the position, and the position settles" />
@@ -17,9 +18,9 @@ write the bot, start from [Build a maker bot with AI](/hyperliquid/guides/build-
 
 <Steps>
   <Step title="Receive RFQs">
-    Subscribe to the [maker channel](/hyperliquid/api-reference/websocket/maker). The snapshot holds every open RFQ,
-    and `RFQ_CREATED` adds each new one: its legs, `stake` and `taker`. The RFQ carries no price.
-    Price each leg from your own Hyperliquid market data.
+    Subscribe to the [maker channel](/hyperliquid/api-reference/websocket/maker). Its snapshot holds every open
+    RFQ, and `RFQ_CREATED` adds each new one with its legs, `stake` and `taker`, but no price. Price each leg from
+    your own Hyperliquid market data ([Price entries](#price-entries)).
   </Step>
   <Step title="Quote">
     [Create a quote](/hyperliquid/api-reference/quotes/create-quote) with the `payout` you will pay
@@ -27,39 +28,24 @@ write the bot, start from [Build a maker bot with AI](/hyperliquid/guides/build-
     [cancel it](/hyperliquid/api-reference/quotes/cancel-quote).
   </Step>
   <Step title="Confirm the fill">
-    When a taker accepts, you get `QUOTE_ACCEPTED` with the exact terms and a `deadline` seconds
-    away. Sign the terms and [confirm](/hyperliquid/api-reference/quotes/confirm-quote), or decline.
-    Totalis puts the trade on-chain. A missed deadline fills nothing.
+    When a taker accepts, `QUOTE_ACCEPTED` brings the exact terms and a `deadline` seconds away. Sign the terms
+    and [confirm](/hyperliquid/api-reference/quotes/confirm-quote), or decline. Totalis puts a confirmed trade
+    on-chain. A missed deadline fills nothing.
   </Step>
   <Step title="Back the position">
     The taker's net stake moves into your maker vault and the position's worst case locks. Totalis
     settles it when the markets resolve: you keep the stake, or pay the winnings.
   </Step>
   <Step title="Buy back cash-outs">
-    An owner can sell a position before it settles. The cash-out RFQ goes only to you, the maker that backs
-    the position. No other maker bids, so if you don't, the owner can't sell. A buy-back below what you expect
-    the position to pay at settlement is profit, and it frees the position's locked worst case for new fills.
-    See [Cash-outs](#cash-outs).
+    An owner can sell a position before it settles. Only you, the maker that backs it, get the cash-out RFQ.
+    A buy-back below what the position would pay at settlement is profit, and frees its locked worst case
+    ([Cash-outs](#cash-outs)).
   </Step>
 </Steps>
 
-## Liquidity rewards
-
-Earn daily rewards for competitive quotes and fills on eligible entry RFQs through the
-[Market Maker Liquidity Rewards Program](/hyperliquid/liquidity-rewards). Each UTC day's pool allocates
-30% to quotes and 70% to fills. Quote rewards depend on price and speed; fill rewards depend on net stake
-and payout. Declines and time-outs reduce rewards. Cash-out RFQs are not scored.
-
-Declines and time-outs also cost you fills. A maker that refuses too many accepts is shown to takers only when no
-other maker quotes ([Limits and fees](/hyperliquid/limits-and-fees)). A taker sees no quote in the first moments
-after an RFQ opens, so quoting first wins nothing: the best price at that point is shown.
-
-See the [program rules](/hyperliquid/liquidity-rewards) for eligibility, scoring, payout caps and exclusions.
-
 ## Endpoints
 
-Every keyed route below takes your quoting key, except Lower your collateral, which takes your collateral key.
-Get deployment needs no key.
+Every keyed route takes your quoting key, except Lower your collateral, which takes your collateral key.
 
 | Step | Endpoint or event |
 | --- | --- |
@@ -78,16 +64,17 @@ Get deployment needs no key.
 | Read your quotes and their outcomes | [`GET /v1/makers/{maker_id}/quote-history`](/hyperliquid/api-reference/makers/list-quote-history) |
 | Lower your collateral | [`POST /v1/makers/{maker_id}/collateral-reductions`](/hyperliquid/guides/collateral#reduce-collateral) |
 
-[/mm](https://app.totalis.trade/mm) shows your maker read-only: its onboarding state, balances, keys,
-positions, quotes and performance. It has no buttons that act. Its position, exposure
-and performance pages read routes that only the app's session can call; a bot reads the same facts from the
-routes above. Every write runs headless through the [SDK](/hyperliquid/sdk/making) or the API:
+Every write runs headless through the [SDK](/hyperliquid/sdk/making) or the API:
 
 | Credential | Signs or authenticates |
 | --- | --- |
 | Your wallet key | Sign-in, key approvals, every vault transaction, and the signature in every confirm |
 | Your quoting key (`ttk_`) | Quotes, cancels, confirms and maker reads |
 | Your collateral key (`ttk_`) | Collateral reductions and their self-funded transaction |
+
+[/mm](https://app.totalis.trade/mm) is read-only, with no buttons that act. It shows your maker's onboarding
+state, balances, keys, positions, quotes and performance. A bot reads the same facts from the routes above
+([Maker routes](/hyperliquid/authentication#maker-routes)).
 
 ## Set up
 
@@ -103,7 +90,7 @@ from the start, open the maker from [a wallet your server holds](#a-wallet-your-
   </Step>
   <Step title="Export the wallet key">
     In Account, under Private key, choose **Export private key**. Keep it only where your bot runs, as
-    `TOTALIS_WALLET_KEY`. It signs your sign-ins, your keys' approvals, your vault transactions and every confirm.
+    `TOTALIS_WALLET_KEY`.
   </Step>
 </Steps>
 
@@ -113,18 +100,18 @@ The wallet key controls your maker's funds. Anyone who has it can withdraw them.
 
 ### Headless
 
-Fund your wallet first (step 2). Then `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) signs in, opens
-and admits your maker, issues the quoting key, makes the first deposit and starts a bot. It does not issue the
-collateral key. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Run it again with that set to resume:
-each step skips what is already done, and it deposits only while the maker vault is empty.
-
-The bot it starts quotes entries and bids on no cash-out. It logs each cash-out RFQ it skips. To buy positions
-back, call `startBot` from `examples/node-bot.mjs` with a HyperEVM RPC as `chain` and a `bid(rfq, position)` that
-prices by the rules in [Price a cash-out](#price-a-cash-out).
+Once your wallet is funded (step 2), `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) runs
+the rest: it signs in, opens and admits your maker, issues the quoting key (not the collateral key), makes the first
+deposit and starts a bot. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Rerun it with that set
+to resume. Each step skips what is done, and it deposits only while the maker vault is empty.
 
 ```bash
 TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
 ```
+
+Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions back, call `startBot` from
+`examples/node-bot.mjs` with a HyperEVM RPC as `chain` and a `bid(rfq, position)` priced by
+[Price a cash-out](#price-a-cash-out).
 
 <Steps>
   <Step title="Sign in">
@@ -145,9 +132,9 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
     const deployment = unwrap(await client.GET("/v1/deployment"));
     ```
 
-    A session lasts at most 30 days and ends after 7 days unused
-    ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)). Then sign in again the same way. You need a
-    session only to open and admit your maker and to manage its keys. Your bot runs on its maker key.
+    You need a session only to open and admit your maker and to manage its keys. Your bot runs on its maker key.
+    When a session ends ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)), sign in again the
+    same way.
   </Step>
   <Step title="Fund your wallet">
     Send HYPE for gas and the USDC you will quote with to your maker wallet on HyperEVM. Makers are never
@@ -158,8 +145,8 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
     `waitForMaker` waits until Totalis has indexed it, admits it ([Admit maker](/hyperliquid/api-reference/makers/admit-own-maker))
     and returns its `makerId`.
 
-    `send` is your own: the SDK builds each `{ chain_id, to, data, value }` and never sends a transaction. With
-    viem it is `walletClient.sendTransaction`, then waiting for the receipt.
+    `send` is yours: the SDK builds each `{ chain_id, to, data, value }` and never sends a transaction. With
+    viem, `send` is `walletClient.sendTransaction`, then waiting for the receipt.
 
     ```ts
     import { openMakerVaultTransaction, waitForMaker } from "@totalis/hip4-client/maker";
@@ -172,7 +159,7 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
   </Step>
   <Step title="Create your keys">
     Issue the quoting bot's key, approved by your wallet's signature. Its scopes cannot move vault money.
-    Copy the secret: it is shown once.
+    The secret is shown once.
 
     ```ts
     import { COLLATERAL_SCOPES, createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
@@ -185,11 +172,11 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
     const collateral = await issueApiKey(keys, owner, { maker: makerId, label: "Collateral", scopes: [...COLLATERAL_SCOPES], expires_in_days: 90 });
     ```
 
-    A key stops working at its expiry. Rotate it before then ([Manage keys](#manage-keys)), or pass
-    `expires_in_days: 0` for a key that lasts until you revoke it.
+    A key stops working at its expiry: rotate it before then ([Manage keys](#manage-keys)). With
+    `expires_in_days: 0`, a key lasts until you revoke it.
   </Step>
   <Step title="Fund the maker vault">
-    Approve USDC for the vault, then deposit it. Both come from your wallet.
+    From your wallet, approve USDC for the vault, then deposit it.
 
     ```ts
     import { controllerTransactions } from "@totalis/hip4-client/maker";
@@ -201,8 +188,8 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
   </Step>
   <Step title="Quote">
     Run your bot on the quoting key with `createMaker`, signing confirms with your wallet key
-    ([SDK](/hyperliquid/sdk/making)). Quote entries, and bid on cash-outs of the positions you back.
-    [Quote](#quote), [Confirm](#confirm) and [Cash-outs](#cash-outs) below have the rules.
+    ([SDK](/hyperliquid/sdk/making)). The rules are in [Quote](#quote), [Confirm](#confirm) and
+    [Cash-outs](#cash-outs).
   </Step>
 </Steps>
 
@@ -213,14 +200,327 @@ TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
 | `RESTRICTED` | It cannot quote. Email [founders@totalis.trade](mailto:founders@totalis.trade). |
 | `WALLET_REQUIRED`, `OWNERSHIP_CONFLICT` | Your account has no single wallet that controls the maker. Email us before you open another maker. |
 
+## Price entries
+
+Each market's sides carry a Hyperliquid `coin`, such as `#12090` for `YES` of outcome `1209`
+([List markets](/hyperliquid/api-reference/markets/list-markets)). Read its book from Hyperliquid's info API
+or WebSocket. Books update many times a second: price from the latest book per `coin` rather than processing
+every update.
+
+Before you quote:
+
+- Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) for the current fees. A
+  quote with other fees is refused.
+- Check your capital: the latest [`capital` frame](/hyperliquid/api-reference/websocket/maker#capital) if you
+  subscribed with `capital`, otherwise a read. If `context.freshness` is not `CURRENT`, stop quoting until it is.
+
+### Hedge on Hyperliquid
+
+A Combo leg is a Hyperliquid outcome side, so you can hedge it on that outcome's HyperCore book:
+
+| Combo leg | Hyperliquid |
+| --- | --- |
+| `side` | Side index: `0` for `YES`, `1` for `NO` |
+| `outcome_id` and `side` | Encoding `10 * outcome_id + side` |
+| Coin, for books and orders by name | `#` and the encoding: `YES` of outcome `1209` is `#12090` |
+| Asset ID, for orders on the exchange endpoint | `100000000 + encoding`: `100012090` |
+| Quote token | `quoteToken` in Hyperliquid's `outcomeMeta`. Every outcome on mainnet and testnet quotes in `USDC`. |
+
+- Hyperliquid refuses an order worth under $10 (`Order must have minimum value of $10.`). Size hedges in
+  steps of at least that, or net several Combos into one order.
+- A leg and its outcome token settle on the same HyperCore result. Hyperliquid pays `settleFraction` per
+  `YES` token and `1 - settleFraction` per `NO` token, and the Combo leg's result is the same fraction
+  ([Settlement](/hyperliquid/guides/trading#settlement)).
+
+Hyperliquid documents the encoding on [Asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids)
+and settlement on [HIP-4](https://hyperliquid.gitbook.io/hyperliquid-docs/hyperliquid-improvement-proposals-hips/hip-4-outcome-markets).
+
+## Quote
+
+Send only your `payout`, in atomic USDC:
+
+```bash
+curl https://hip4-api.totalis.trade/v1/rfqs/$RFQ_ID/quotes \
+  -H "Authorization: Bearer $TOTALIS_MAKER_KEY" \
+  -H "Idempotency-Key: 01a0df4e-5f11-7a2b-9c3d-4e5f6a7b8c9d" \
+  -H "Content-Type: application/json" \
+  -d '{ "payout": "98500000" }'
+```
+
+```json
+{
+  "quote_id": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+}
+```
+
+`payout` is what you pay if every leg wins, gross of the profit fee. It must be more than the RFQ's `stake`,
+and at most the maximum payout on [Limits](/hyperliquid/limits-and-fees). Totalis fills in every other term
+from the RFQ and the deployment. You sign nothing until you [confirm](#confirm) the exact terms a taker accepts.
+
+A `payout` that could never fill returns `400 INVALID_REQUEST`, with `field_violations` naming `/payout`.
+
+### Quoting rules
+
+- Price the net stake. The taker fee comes off `stake` before it reaches you, so you risk
+  `payout - net stake`.
+- Your newest quote on an RFQ replaces your last one. The taker sees `QUOTE_REMOVED` for the old one.
+- Your quote stays takeable until you replace or cancel it or the RFQ closes, unless Totalis withdraws it.
+  Totalis keeps its terms fresh, which gives it a new `quote_id`. Cancelling any of its `quote_id`s cancels the
+  live one.
+- Totalis withdraws your quote instead of renewing it if the deployment's fees change (quote again), or after a
+  [missed confirm](#missed-confirms).
+- Keep pricing an RFQ until `RFQ_ACCEPTED`, `RFQ_CANCELLED` or `RFQ_FAILED`. It stays open while its taker is
+  connected; `RFQ_CANCELLED` also arrives when the taker disconnects. `expires_at` on `RFQ_CREATED` is the
+  latest it can close ([Limits](/hyperliquid/limits-and-fees) has how long each kind stays open).
+- A quote reserves no collateral. Capacity is checked when you confirm, so quote only what
+  `MAKER_QUOTE` in your capital's `actions` covers ([When collateral is checked](/hyperliquid/guides/collateral#when-collateral-is-checked)).
+- A `409 RFQ_NOT_OPEN` means the RFQ closed, a newer one replaced it, or one of its legs settled. Drop it.
+- While a taker's acceptance of your live quote waits for your answer, a new quote on that RFQ (entry or
+  cash-out) returns `409 STATE_CONFLICT` and changes nothing. Confirm or decline first. Past the acceptance's
+  `deadline` it no longer blocks, and your new quote marks it `TIMED_OUT`.
+- An exact retry of a quote that already went through returns the original `quote_id`.
+
+### Cancel a quote
+
+```bash
+curl -X DELETE https://hip4-api.totalis.trade/v1/quotes/$QUOTE_ID \
+  -H "Authorization: Bearer $TOTALIS_MAKER_KEY"
+```
+
+```json
+{ "status": "CANCELLED" }
+```
+
+| Response | Means |
+| --- | --- |
+| `CANCELLED` or `REPLACED` | The quote is off the RFQ. |
+| `409` with `{ "status": "ACCEPTED" }` | You already confirmed it. It is filling, and cannot be cancelled. |
+| `409 STATE_CONFLICT` (an error body) | A taker's acceptance of the quote waits for your answer. Nothing changed. To refuse the fill, [confirm](#confirm) with `{ "decision": "DECLINE" }`. |
+
+Once the acceptance is answered or past its `deadline`, the cancel goes through, so repeating it is safe. Past
+the `deadline`, cancelling marks the acceptance `TIMED_OUT`.
+
+### Missed confirms
+
+If a taker's acceptance of your quote passes its `deadline` with no answer, Totalis withdraws every open quote you
+published before that deadline. A quote whose acceptance still waits for you stays up. Quotes you publish after
+the deadline are not affected.
+
+To pull your quotes yourself, for example when your bot stops, call
+[Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes). It leaves any quote whose acceptance
+waits for your answer: confirm or decline those before their `deadline`.
+
+## Confirm
+
+`QUOTE_ACCEPTED` carries the exact terms, named by `kind`. Check them against what you quoted, and check your
+price and your capital still hold. Then sign them (`entry` as `Quote`, `sell_back` as `SellBack`) and answer
+with no `Idempotency-Key`:
+
+```bash
+curl https://hip4-api.totalis.trade/v1/quotes/$QUOTE_ID/confirm \
+  -H "Authorization: Bearer $TOTALIS_MAKER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "decision": "CONFIRM", "maker_signature": "0xcdcd...cd1c" }'
+```
+
+```json
+{
+  "quote_id": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+  "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a",
+  "status": "ACCEPTED",
+  "operation_id": "0x9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a"
+}
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `ACCEPTED` | Queued as `operation_id`, not yet on-chain. |
+| `FILLED` | The trade landed. `POSITION_OPENED` follows an entry, and `POSITION_CLOSED` a `sell_back`. |
+| `FAILED` | The trade reverted on-chain, or expired before it was sent. Nothing filled. |
+| `DECLINED`, `TIMED_OUT`, `CANCELLED` | Nothing filled. |
+
+- `{ "decision": "DECLINE" }` needs no signature. Decline when your price or your capital moved.
+- The confirm deadline is on [Limits](/hyperliquid/limits-and-fees). It is short, so sign on a hot
+  path: keep the deployment and your signer loaded, and answer before any slow work.
+- A lost response: resend the same answer. Until you know the outcome, treat the quote as filled.
+
+Follow `operation_id` on `OPERATION_UPDATED`, since an `ACCEPTED` fill can still revert:
+
+- `COMMITTED` means filled.
+- `REVERTED` or `EXPIRED_UNEXECUTED` means nothing filled. The contract checks your capital and the terms again
+  when the trade lands. An entry that draws the taker's wallet also expires unsent when the wallet's USDC or
+  approval falls short.
+- Every confirm is checked against your capacity first
+  ([When collateral is checked](/hyperliquid/guides/collateral#when-collateral-is-checked)). That check is
+  skipped while Totalis's view of the chain lags, and then the vault decides.
+
+<AccordionGroup>
+  <Accordion title="Confirm errors">
+    | Error | Means | Do |
+    | --- | --- | --- |
+    | `409 QUOTE_CAPACITY_EXCEEDED` | Your free capital, less your confirmed fills not yet on-chain, does not cover this fill. | Nothing filled. Quote smaller, or add capital. |
+    | `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED`, `RFQ_NOT_OPEN` | The quote or the RFQ moved on. | Nothing filled. Drop it. |
+    | `409 STATE_CONFLICT` | The deadline passed, or the trade can no longer open, for example because a leg resolved. | Nothing filled. |
+    | `422 INVALID_SIGNATURE`, `WRONG_AUTHORITY` | The signature is not your maker wallet's, over these exact terms. | Fix the signer, and resend before the deadline. |
+    | `503 DEPENDENCY_STALE` | Totalis cannot check this fill right now. | Resend the same answer before the deadline. |
+
+    Every code is on [Errors](/hyperliquid/errors#codes).
+  </Accordion>
+  <Accordion title="After a restart">
+    Subscribe from your saved cursor, then answer every acceptance still waiting for you before its `deadline`.
+    Don't quote those RFQs again first.
+
+    - On `REPLAY`, the replayed `QUOTE_ACCEPTED` events carry what arrived while you were away.
+    - On `SNAPSHOT` or `RESET`, the snapshot's `acceptances` holds the acceptances still waiting for you,
+      earliest deadline first. If `truncated` lists it, page the rest.
+    - Either way, [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) returns every one still
+      waiting: follow `next_cursor` until `has_more` is false.
+
+    Keep the `quote_id`s you created in durable storage, so a restarted bot confirms only terms it published.
+  </Accordion>
+</AccordionGroup>
+
+## Cash-outs
+
+An owner can sell an open position before it settles. Totalis opens a cash-out RFQ to the maker that backs
+the position, and only to it: `RFQ_CREATED` with `kind: CASHOUT`, the `position_id`, its owner as `taker`, your
+`maker_id`, its `legs`, `net_stake` and `payout`. No other maker sees it or can bid. If you don't bid, the owner
+can't sell.
+
+```bash
+curl https://hip4-api.totalis.trade/v1/rfqs/$RFQ_ID/quotes \
+  -H "Authorization: Bearer $TOTALIS_MAKER_KEY" \
+  -H "Idempotency-Key: 01a0df4e-6a20-7c11-8d4e-5f6a7b8c9d0e" \
+  -H "Content-Type: application/json" \
+  -d '{ "price": "18000000" }'
+```
+
+You send only the `price`, in atomic USDC. Totalis fills in the other `SellBack` terms (the position, its owner,
+the legs' state, an expiry and a salt) and keeps the bid takeable until the RFQ closes or you replace or cancel
+it. The exact terms arrive in `QUOTE_ACCEPTED` as `sell_back`: check them against what you priced, including
+`leg_state`, before you sign.
+
+- You pay `price` from your maker vault, and the position closes. Its net stake leaves escrow and is yours, so
+  your net cost is `price - net stake`. The owner pays the sell-back fee ([Cash out](/hyperliquid/guides/trading#cash-out)).
+- Held to settlement, the position would cost you `effective - net stake` ([Profit and loss](#profit-and-loss)).
+  A `price` below the `effective` you expect is profit, as long as your price accounts for the owner choosing to
+  sell at it.
+- The position's locked worst case, `payout - net stake`, leaves your open exposure in the same transaction, so
+  that collateral backs new fills. With a [collateral reduction](/hyperliquid/guides/collateral#after-a-reduction)
+  in force, a buy-back can free less.
+- The Totalis app shows the owner no offer when your bid is late ([Limits](/hyperliquid/limits-and-fees)). Price
+  and bid as soon as the RFQ arrives.
+
+### Price a cash-out
+
+With the SDK, read the leg state with `maker.readCashoutPosition(rfq)` and pass it to `maker.bid`. The vault then
+refuses the sale if any leg changed after you priced ([`bid`](/hyperliquid/sdk/making#quote)).
+
+- Price the open legs with the same model you quote entries with. Read each leg's book at a depth sized to the
+  position's `payout`, not the top of the book or the mid.
+- A leg resolved as a win counts as `1`. A lost leg means no bid.
+- Pass when a leg's market data is stale or missing, when a leg resolved to a fraction or was pruned, and on
+  combinations your model can't price, such as correlated legs on one game or a price-window leg beside another
+  price leg.
+- Take a discount, and cap the bid below `net_stake`, as far as your model's uncertainty requires.
+
+## Profit and loss
+
+A position pays `effective = payout * r1 * r2 * ...`, rounded down, where each `r` is a leg's result: `1` for a
+win, `0` for a loss, or a fraction ([Settlement](/hyperliquid/guides/trading#settlement)).
+
+| Outcome | You |
+| --- | --- |
+| Any leg loses | Keep the taker's net stake. |
+| Every leg wins | Pay `payout - net stake`. |
+| A leg resolves to a fraction | Pay `effective - net stake` if `effective` is at least the net stake (`WIN`). Otherwise keep `net stake - effective` (`PARTIAL`). |
+| You buy it back | Pay `price - net stake` net ([Cash-outs](#cash-outs)). |
+
+The profit fee comes out of the owner's winnings, and a sell-back's fee out of the owner's proceeds
+([Cash out](/hyperliquid/guides/trading#cash-out)). Neither comes from your vault.
+
+Read the positions you back with [List positions](/hyperliquid/api-reference/positions/list-positions)
+and your fills and settlements with [List activity](/hyperliquid/api-reference/account/list-activity), both with
+your maker key. `settlement_kind` and each leg's result are on [Trading](/hyperliquid/guides/trading#settlement).
+
+## Collateral
+
+Each fill locks the position's worst case, `payout - net stake`, in your maker vault. Positions that cannot all
+win together can share that collateral once you run a collateral reduction. [Maker collateral](/hyperliquid/guides/collateral)
+has every capital field, how each step moves it, and how to reduce it.
+
+## Fund and withdraw
+
+Your wallet sends every vault transaction and pays its gas in HYPE. `maker.controller()` builds each one on a
+maker key, or `controllerTransactions(deployment, makerId, wallet.address)` without one.
+
+| Do | Transaction | Then |
+| --- | --- | --- |
+| Deposit | `approveUsdc(amount)`, then `deposit(amount)` | `vault_gross` grows ([Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)). |
+| Withdraw | `withdraw(amount, to)` | USDC goes to `to` in the same transaction. Ask for at most the `MAKER_WITHDRAW` action in your capital. |
+| Lower your collateral | `maker.reduceCollateral({ signTransaction })` on the collateral key | [Reduce collateral](/hyperliquid/guides/collateral#reduce-collateral) |
+
+[Move maker funds](/hyperliquid/guides/collateral#move-maker-funds) has every vault call and its reverts.
+
+## Liquidity rewards
+
+The [Market Maker Liquidity Rewards Program](/hyperliquid/liquidity-rewards) pays daily rewards for competitive
+quotes and fills on eligible entry RFQs. Quote rewards depend on price and speed, fill rewards on net stake and
+payout. Cash-out RFQs are not scored. The program page has the pool split, eligibility, scoring, payout caps and
+exclusions.
+
+- Declines and time-outs reduce rewards. They also cost you fills: a maker that refuses too many accepts is shown
+  to takers only when no other maker quotes ([Limits and fees](/hyperliquid/limits-and-fees)).
+- A taker sees no quote in the first moments after an RFQ opens, so quoting first wins nothing: the best price at
+  that point is shown.
+
+## Manage keys
+
+Your wallet manages your maker's keys from a wallet session ([Headless](#headless), step 1). An API key cannot
+create, rotate or revoke keys. /mm lists them with their status, read-only.
+
+| Do | Needs | API |
+| --- | --- | --- |
+| Create | Your wallet's signature, with or without a session | [Create maker API key challenge](/hyperliquid/api-reference/api-keys/create-maker-api-key-challenge), then [Create maker API key](/hyperliquid/api-reference/api-keys/create-maker-api-key) |
+| Rotate | Your wallet's signature, with or without a session | The challenge, then [Rotate maker API key](/hyperliquid/api-reference/api-keys/rotate-maker-api-key) |
+| List | A wallet session | [List maker API keys](/hyperliquid/api-reference/api-keys/list-maker-api-keys) |
+| Revoke | A wallet session | [Revoke maker API key](/hyperliquid/api-reference/api-keys/revoke-maker-api-key) |
+
+Without a session, pass just the `Origin` header to `createApiKeyClient`. The SDK functions for each row are in
+[Issue the maker's keys](/hyperliquid/sdk/making#issue-the-makers-keys).
+[Create, rotate, revoke](/hyperliquid/authentication#create-rotate-revoke) has the approval and the overlap rules,
+and [Scopes](/hyperliquid/authentication#scopes) the two maker scope sets.
+
+## Your maker wallet
+
+| Name | What it is | Where to read it |
+| --- | --- | --- |
+| `maker_id` | Your maker's number, a decimal string. It names your maker key's account and your channel. | `waitForMaker`'s `makerId`, or the vault's `makerOf(wallet)` |
+| `controller` | Your maker wallet. It opened the maker, funds, withdraws and approves keys. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
+| `signer` | The same wallet. Its signature confirms your fills. | Get maker capital |
+
+Your maker is one wallet: your Totalis account's own wallet. Totalis admits a maker only from that wallet, so your
+bot holds its key: the exported embedded wallet for an app account, your own key for a
+[partner-admitted wallet](#partner-admitted-wallet), or [a wallet your server holds](#a-wallet-your-server-holds).
+Nothing fills without your confirmation signature, so to stop filling, stop confirming.
+
+The vault cannot move a maker to another wallet:
+
+- If the key leaks, withdraw your free USDC at once and email
+  [founders@totalis.trade](mailto:founders@totalis.trade). Then open a new maker from a new account.
+- If the key is lost, the maker's funds cannot be withdrawn.
+- Never call the vault's `setQuoteSigner`. A maker whose signer is not its own wallet stops being served.
+
+## Other ways to open a maker
+
 ### Partner-admitted wallet
 
 A [partner](/hyperliquid/build/overview) can run its maker from a wallet it admits
 ([Onboard a user](/hyperliquid/build/partner-frontend#onboard-a-user)) instead of a Totalis app account. There is no
-browser step: admit the wallet, then follow the headless steps above, signing in with one of your registered
+browser step: admit the wallet, then follow the [headless steps](#headless), signing in with one of your registered
 origins instead of the Totalis app's. With the example, call its exported `onboard` with that `origin`.
 
-- Use a wallet of its own. A wallet opens one maker.
+- Use a wallet of its own (a wallet opens one maker).
 - It signs in again whenever it needs a session, to manage its keys.
 - It holds no vault balance of its own, like an app wallet that controls a maker
   ([Cash-outs](#cash-outs)).
@@ -272,7 +572,7 @@ browser wallet. An account holds one maker.
 3. Paste the signature and choose **Link maker**. /mm then shows your maker view-only: its state, balances,
    positions, quotes and performance, without its keys.
 
-The link is for good: the maker belongs to your app account from then on. After it:
+The link is for good: the maker belongs to your app account from then on.
 
 | | Before the link | After the link |
 | --- | --- | --- |
@@ -281,306 +581,6 @@ The link is for good: the maker belongs to your app account from then on. After 
 | Create or rotate a key | The wallet's signature, with or without a session | The wallet's signature alone, with no session |
 | List or revoke a key | From a wallet session | Not available. Keep each key's `id` from its create or rotate response. To end a key, rotate it with `overlap_seconds: 0`. |
 | Vault transactions and confirms | Signed by the wallet | Unchanged |
-
-## Manage keys
-
-Your wallet manages your maker's keys from a wallet session ([Headless](#headless), step 1). Creating and rotating a
-maker key needs only your wallet's signature, so a client with no session works too: pass just the `Origin` header to
-`createApiKeyClient`. Listing and revoking need a session. An API key cannot create, rotate or revoke keys. /mm
-lists them with their status, read-only.
-
-| Do | SDK (`.../api-keys`) | API |
-| --- | --- | --- |
-| Create | `issueApiKey(keys, owner, { maker, label, preset or scopes })` | [Create maker API key challenge](/hyperliquid/api-reference/api-keys/create-maker-api-key-challenge), then [Create maker API key](/hyperliquid/api-reference/api-keys/create-maker-api-key) |
-| Rotate | `rotateApiKey(keys, owner, keyId, { maker, overlap_seconds })` | The challenge, then [Rotate maker API key](/hyperliquid/api-reference/api-keys/rotate-maker-api-key) |
-| List | `listApiKeys(keys, { maker })` | [List maker API keys](/hyperliquid/api-reference/api-keys/list-maker-api-keys) |
-| Revoke | `revokeApiKey(keys, keyId, { maker })` | [Revoke maker API key](/hyperliquid/api-reference/api-keys/revoke-maker-api-key) |
-
-[Create, rotate, revoke](/hyperliquid/authentication#create-rotate-revoke) has the approval and the overlap rules,
-and [Scopes](/hyperliquid/authentication#scopes) the two maker scope sets.
-
-## Fund and withdraw
-
-Your wallet sends every vault transaction and pays its gas in HYPE. `maker.controller()` builds each one on a
-maker key, or `controllerTransactions(deployment, makerId, wallet.address)` without one.
-
-| Do | Transaction | Then |
-| --- | --- | --- |
-| Deposit | `approveUsdc(amount)`, then `deposit(amount)` | `vault_gross` grows ([Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)). |
-| Withdraw | `withdraw(amount, to)` | USDC goes to `to` in the same transaction. Ask for at most the `MAKER_WITHDRAW` action in your capital. |
-| Lower your collateral | `maker.reduceCollateral({ signTransaction })` on the collateral key | [Reduce collateral](/hyperliquid/guides/collateral#reduce-collateral) |
-
-[Move maker funds](/hyperliquid/guides/collateral#move-maker-funds)
-has every vault call and its reverts.
-
-## Your maker wallet
-
-| Name | What it is | Where to read it |
-| --- | --- | --- |
-| `maker_id` | Your maker's number, a decimal string. It names your maker key's account and your channel. | `waitForMaker`'s `makerId`, or the vault's `makerOf(wallet)` |
-| `controller` | Your maker wallet. It opened the maker, funds, withdraws and approves keys. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
-| `signer` | The same wallet. Its signature confirms your fills. | Get maker capital |
-
-Your maker is one wallet: your Totalis account's own wallet. Totalis admits a maker only from that wallet, so your
-bot holds its key: the exported embedded wallet for an account created in the app, your own key for a wallet a
-partner admitted ([Partner-admitted wallet](#partner-admitted-wallet)), or a wallet your server holds
-([A wallet your server holds](#a-wallet-your-server-holds)). Nothing fills without your confirmation
-signature, so to stop filling, stop confirming.
-
-The vault cannot move a maker to another wallet.
-
-- If the key leaks, withdraw your free USDC at once and email
-  [founders@totalis.trade](mailto:founders@totalis.trade). Then open a new maker from a new account.
-- If the key is lost, the maker's funds cannot be withdrawn.
-- Never call the vault's `setQuoteSigner`. A maker whose signer is not its own wallet stops being served.
-
-## Price entries
-
-Each market's sides carry a Hyperliquid `coin`, such as `#12090` for `YES` of outcome `1209`
-([List markets](/hyperliquid/api-reference/markets/list-markets)). Read their books from Hyperliquid's info API
-or WebSocket by that `coin`. Books update many times a second: keep the latest book per `coin` and price from
-it, rather than processing every update.
-
-Before you quote:
-
-- Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) for the current fees. A
-  quote with other fees is refused.
-- Check your capital: the latest [`capital` frame](/hyperliquid/api-reference/websocket/maker#capital) if you
-  subscribed with `capital`, otherwise a read. If `context.freshness` is not `CURRENT`, stop quoting until it is.
-
-### Hedge on Hyperliquid
-
-A Combo leg is a Hyperliquid outcome side, so you can hedge it on that outcome's HyperCore book.
-
-| Combo leg | Hyperliquid |
-| --- | --- |
-| `side` | Side index: `0` for `YES`, `1` for `NO` |
-| `outcome_id` and `side` | Encoding `10 * outcome_id + side` |
-| Coin, for books and orders by name | `#` and the encoding: `YES` of outcome `1209` is `#12090` |
-| Asset ID, for orders on the exchange endpoint | `100000000 + encoding`: `100012090` |
-| Quote token | `quoteToken` in Hyperliquid's `outcomeMeta`. Every outcome on mainnet and testnet quotes in `USDC`. |
-
-- Hyperliquid refuses an order worth under $10 (`Order must have minimum value of $10.`). Size hedges in
-  steps of at least that, or net several Combos into one order.
-- A leg and its outcome token settle on the same HyperCore result. Hyperliquid pays `settleFraction` per
-  `YES` token and `1 - settleFraction` per `NO` token, and the Combo leg's result is the same fraction
-  ([Settlement](/hyperliquid/guides/trading#settlement)).
-
-Hyperliquid documents the encoding on [Asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids)
-and settlement on [HIP-4](https://hyperliquid.gitbook.io/hyperliquid-docs/hyperliquid-improvement-proposals-hips/hip-4-outcome-markets).
-
-## Quote
-
-Send only your `payout`, in atomic USDC:
-
-```bash
-curl https://hip4-api.totalis.trade/v1/rfqs/$RFQ_ID/quotes \
-  -H "Authorization: Bearer $TOTALIS_MAKER_KEY" \
-  -H "Idempotency-Key: 01a0df4e-5f11-7a2b-9c3d-4e5f6a7b8c9d" \
-  -H "Content-Type: application/json" \
-  -d '{ "payout": "98500000" }'
-```
-
-```json
-{
-  "quote_id": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
-}
-```
-
-`payout` is what you pay if every leg wins, gross of the profit fee. It must be more than the RFQ's `stake`,
-and at most the maximum payout on [Limits](/hyperliquid/limits-and-fees). Totalis fills in every other term
-from the RFQ and the deployment. Nothing is signed until a taker accepts. You then get the exact terms in
-`QUOTE_ACCEPTED`, and you sign them when you [confirm](#confirm).
-
-A `payout` that could never fill returns `400 INVALID_REQUEST`, with `field_violations` naming `/payout`. A
-leg that has already settled returns `409 RFQ_NOT_OPEN`.
-
-### Quoting rules
-
-- Price the net stake. The taker fee comes off `stake` before it reaches you, so you risk
-  `payout - net stake`.
-- Your newest quote on an RFQ replaces your last one. The taker sees `QUOTE_REMOVED` for the old one.
-- Your quote stays takeable until you replace or cancel it or the RFQ closes, unless Totalis withdraws it. Totalis
-  keeps its terms fresh, which gives it a new `quote_id`. Cancelling any of its `quote_id`s cancels the live one.
-- Totalis withdraws your quote instead of renewing it if the deployment's fees change (quote again), or after a
-  [missed confirm](#missed-confirms).
-- An RFQ stays open while its taker is connected, for up to an hour, so keep pricing it until `RFQ_ACCEPTED`,
-  `RFQ_CANCELLED` or `RFQ_FAILED`. `RFQ_CANCELLED` also arrives when the taker disconnects. `expires_at` on
-  `RFQ_CREATED` is the latest it can close: an hour out for a taker's own RFQ, 20 or 30 seconds for one Totalis
-  opens for a taker.
-- A quote reserves no collateral. Capacity is checked when you confirm, so quote only what
-  `MAKER_QUOTE` in your capital's `actions` covers ([When collateral is checked](/hyperliquid/guides/collateral#when-collateral-is-checked)).
-- A `409 RFQ_NOT_OPEN` means the RFQ closed, a newer one replaced it, or one of its legs settled. Drop it.
-- While a taker's acceptance of your live quote on an RFQ waits for your answer and its `deadline` has not
-  passed, a new quote on that RFQ (entry or cash-out) returns `409 STATE_CONFLICT`. Nothing changes: the
-  acceptance still waits for you. Confirm or decline it first, or wait for its `deadline`. Past the `deadline`
-  it no longer blocks, and your new quote marks it `TIMED_OUT`.
-- An exact retry of a quote that already went through returns the original `quote_id`.
-
-### Cancel a quote
-
-```bash
-curl -X DELETE https://hip4-api.totalis.trade/v1/quotes/$QUOTE_ID \
-  -H "Authorization: Bearer $TOTALIS_MAKER_KEY"
-```
-
-```json
-{ "status": "CANCELLED" }
-```
-
-`CANCELLED` or `REPLACED` means it is off the RFQ. A `409` with `{ "status": "ACCEPTED" }` means you already
-confirmed it: it is filling, and cannot be cancelled.
-
-While a taker's acceptance of the quote waits for your answer, cancel returns `409 STATE_CONFLICT` (an error
-body) and changes nothing. To refuse the fill, [confirm](#confirm) with `{ "decision": "DECLINE" }`. Once the
-acceptance is answered or past its `deadline`, the cancel goes through, so repeating it is safe. Past the
-`deadline`, cancelling marks the acceptance `TIMED_OUT`.
-
-### Missed confirms
-
-If a taker's acceptance of your quote passes its `deadline` with no answer, Totalis withdraws every open quote you
-published before that deadline. A quote whose acceptance still waits for you stays up. Quotes you publish after
-the deadline are not affected.
-
-To pull your quotes yourself, for example when your bot stops, call
-[Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes). It leaves any quote whose acceptance
-waits for your answer: confirm or decline those before their `deadline`.
-
-## Confirm
-
-`QUOTE_ACCEPTED` carries the exact terms, named by `kind`. Check them against what you quoted, and check your
-price and your capital still hold. Then sign them (`entry` as `Quote`, `sell_back` as `SellBack`) and answer
-with no `Idempotency-Key`:
-
-```bash
-curl https://hip4-api.totalis.trade/v1/quotes/$QUOTE_ID/confirm \
-  -H "Authorization: Bearer $TOTALIS_MAKER_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{ "decision": "CONFIRM", "maker_signature": "0xcdcd...cd1c" }'
-```
-
-```json
-{
-  "quote_id": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
-  "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a",
-  "status": "ACCEPTED",
-  "operation_id": "0x9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a"
-}
-```
-
-| `status` | Meaning |
-| --- | --- |
-| `ACCEPTED` | Queued as `operation_id`, not yet on-chain. |
-| `FILLED` | The trade landed. `POSITION_OPENED` follows an entry, and `POSITION_CLOSED` a `sell_back`. |
-| `FAILED` | The trade reverted on-chain, or expired before it was sent. Nothing filled. |
-| `DECLINED`, `TIMED_OUT`, `CANCELLED` | Nothing filled. |
-
-Follow `operation_id` on `OPERATION_UPDATED`. `COMMITTED` means filled. `REVERTED` or
-`EXPIRED_UNEXECUTED` means nothing filled: the contract checks your capital and the terms again when the trade
-lands, and an entry that draws the taker's wallet also expires unsent when the wallet's USDC or approval falls short. Every confirm is checked against your capacity first
-([When collateral is checked](/hyperliquid/guides/collateral#when-collateral-is-checked)). That check is skipped
-while Totalis's view of the chain lags, and the vault decides, so an `ACCEPTED` fill can still revert. Keep following `OPERATION_UPDATED`.
-
-- `{ "decision": "DECLINE" }` needs no signature. Decline when your price or your capital moved.
-- The confirm deadline is on [Limits](/hyperliquid/limits-and-fees). It is short, so sign on a hot
-  path: keep the deployment and your signer loaded, and answer before any slow work.
-- A lost response: resend the same answer. Until you know the outcome, treat the quote as filled.
-
-| Error | Means | Do |
-| --- | --- | --- |
-| `409 QUOTE_CAPACITY_EXCEEDED` | Your free capital, less your confirmed fills not yet on-chain, does not cover this fill. | Nothing filled. Quote smaller, or add capital. |
-| `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED`, `RFQ_NOT_OPEN` | The quote or the RFQ moved on. | Nothing filled. Drop it. |
-| `409 STATE_CONFLICT` | The deadline passed, or the trade can no longer open, for example because a leg resolved. | Nothing filled. |
-| `422 INVALID_SIGNATURE`, `WRONG_AUTHORITY` | The signature is not your maker wallet's, over these exact terms. | Fix the signer, and resend before the deadline. |
-| `503 DEPENDENCY_STALE` | Totalis cannot check this fill right now. | Resend the same answer before the deadline. |
-
-Every code is on [Errors](/hyperliquid/errors#codes).
-
-### After a restart
-
-Subscribe from your saved cursor. On `REPLAY`, the replayed `QUOTE_ACCEPTED` events carry what arrived while you
-were away. On `SNAPSHOT` or `RESET`, the snapshot's `acceptances` holds the acceptances still waiting for you,
-earliest deadline first; if `truncated` lists it, page the rest. Either way,
-[List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) returns every one still waiting: follow
-`next_cursor` until `has_more` is false. Answer each
-one before its `deadline`, and don't quote those RFQs again first. Keep the `quote_id`s you created in durable
-storage, so a restarted bot confirms only terms it published.
-
-## Profit and loss
-
-A position pays `effective = payout * r1 * r2 * ...`, rounded down, where each `r` is a leg's result: `1` for a
-win, `0` for a loss, or a fraction ([Settlement](/hyperliquid/guides/trading#settlement)).
-
-| Outcome | You |
-| --- | --- |
-| Any leg loses | Keep the taker's net stake. |
-| Every leg wins | Pay `payout - net stake`. |
-| A leg resolves to a fraction | Pay `effective - net stake` if `effective` is at least the net stake (`WIN`). Otherwise keep `net stake - effective` (`PARTIAL`). |
-| You buy it back | Pay the `sell_back` price, and the net stake you held is freed. Net, you pay `price - net stake`. The position closes. |
-
-The profit fee comes out of the owner's winnings, and a sell-back's fee out of the owner's proceeds
-([Cash out](/hyperliquid/guides/trading#cash-out)). Neither comes from your vault.
-
-Read the positions you back with [List positions](/hyperliquid/api-reference/positions/list-positions)
-and your fills and settlements with [List activity](/hyperliquid/api-reference/account/list-activity), both with
-your maker key. `settlement_kind` and each leg's result are on
-[Trading](/hyperliquid/guides/trading#settlement).
-
-## Collateral
-
-Each fill locks the position's worst case in your maker vault: `payout - net stake`. Positions that
-cannot all win together can share that collateral once you run a collateral reduction.
-[Maker collateral](/hyperliquid/guides/collateral) has every capital field, how each step moves it, and how
-to reduce it.
-
-## Cash-outs
-
-An owner can sell an open position before it settles. Totalis opens a cash-out RFQ to the maker that backs
-the position, and only to it: `RFQ_CREATED` with `kind: CASHOUT`, the `position_id`, its owner as `taker`, your
-`maker_id`, its `legs`, `net_stake` and `payout`. No other maker sees it or can bid. If you don't bid, the owner
-can't sell.
-
-- You pay `price` from your maker vault, and the position's net stake leaves escrow and is yours, so your net
-  cost is `price - net stake`. The owner pays the sell-back fee ([Cash out](/hyperliquid/guides/trading#cash-out)).
-- Held to settlement, the position costs you `effective - net stake` ([Profit and loss](#profit-and-loss)). A
-  `price` below the `effective` you expect is profit. That holds when your price accounts for the owner choosing
-  to sell at it.
-- The position's locked worst case, `payout - net stake`, leaves your open exposure in the same transaction, so
-  that collateral backs new fills. With a [collateral reduction](/hyperliquid/guides/collateral#after-a-reduction)
-  in force, a buy-back can free less.
-
-The Totalis app shows the owner no offer when no bid arrives within 5 seconds
-([Limits](/hyperliquid/limits-and-fees)). Price and bid as soon as the RFQ arrives.
-
-| Quote | You pay from | The position |
-| --- | --- | --- |
-| A sell-back at your `price` | Your maker vault | Closes |
-
-```bash
-curl https://hip4-api.totalis.trade/v1/rfqs/$RFQ_ID/quotes \
-  -H "Authorization: Bearer $TOTALIS_MAKER_KEY" \
-  -H "Idempotency-Key: 01a0df4e-6a20-7c11-8d4e-5f6a7b8c9d0e" \
-  -H "Content-Type: application/json" \
-  -d '{ "price": "18000000" }'
-```
-
-You send only the price, in atomic USDC. Totalis fills in the other `SellBack` terms (the position, its owner,
-the legs' state, an expiry and a salt) and keeps the bid takeable until the RFQ closes or you replace or cancel
-it. The exact terms arrive in `QUOTE_ACCEPTED` as `sell_back`: check them against what you priced, including
-`leg_state`, before you sign.
-
-### Price a cash-out
-
-`maker.readCashoutPosition(rfq)` returns the leg state. Pass it to `maker.bid`, and the vault refuses the sale if
-any leg changed after you priced ([`bid`](/hyperliquid/sdk/making#quote)).
-
-- Price the open legs with the same model you quote entries with. Read each leg's book at a depth sized to the
-  position's `payout`, not the top of the book or the mid.
-- A leg resolved as a win counts as `1`. A lost leg means no bid.
-- Pass when a leg's market data is stale or missing, when a leg resolved to a fraction or was pruned, and on
-  combinations your model can't price, such as correlated legs on one game or a price-window leg beside another
-  price leg.
-- Take a discount, and cap the bid below `net_stake`, as far as your model's uncertainty requires.
 
 ## Compatibility
 
