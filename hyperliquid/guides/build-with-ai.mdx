@@ -1,0 +1,217 @@
+---
+title: 'Build a maker bot with AI'
+sidebarTitle: 'Build with AI'
+icon: 'sparkles'
+description: 'One prompt for Claude, ChatGPT or Cursor that names every page a maker bot needs, a starter bot that prices from Hyperliquid books, and what to check in the code you get back.'
+---
+
+Paste the prompt below into an AI coding assistant that can read web pages. Every docs page is also served
+as Markdown: add `.md` to its URL. Fill in the four settings in the prompt first.
+
+You need a maker that is `READY`, its quoting key and its wallet key
+([Set up](/hyperliquid/guides/market-making#set-up)). Run the bot on a small `MAX_NET_STAKE` first.
+
+## The prompt
+
+```text
+Build me a market maker bot for Totalis Combos on Hyperliquid, in TypeScript on Node 22, with the
+@totalis/hip4-client SDK. Read these pages in full before you write code, and follow them over anything
+you remember about Totalis:
+
+1. https://docs.totalis.trade/hyperliquid/guides/build-with-ai.md (start from its starter bot)
+2. https://docs.totalis.trade/hyperliquid/sdk/making.md (createMaker, quote, bid, lastLook, close)
+3. https://docs.totalis.trade/hyperliquid/guides/market-making.md (quoting rules, confirms, cash-outs, pricing from Hyperliquid books)
+4. https://docs.totalis.trade/hyperliquid/guides/collateral.md (capital fields; size quotes from MAKER_QUOTE)
+5. https://docs.totalis.trade/hyperliquid/limits-and-fees.md (fees, stake and payout limits, the confirm deadline)
+6. https://docs.totalis.trade/hyperliquid/errors.md (error codes and which to retry)
+7. https://docs.totalis.trade/hyperliquid/liquidity-rewards.md (how quotes, fills and declines are rewarded)
+
+My settings:
+- Edge below fair value: <for example 5%>
+- Largest net stake to quote, in USDC: <for example 100>
+- Markets or categories to quote: <for example all, or only sports>
+- Cash-outs: <pass on all of them, or bid at my entry model's price less a discount of ...%>
+
+Requirements:
+- Read secrets from TOTALIS_MAKER_KEY, TOTALIS_MAKER_ID and TOTALIS_WALLET_KEY. Never log them.
+- Price on net_stake, never stake. Amounts are atomic USDC strings with 6 decimals: use bigint.
+- Size every quote so payout - net_stake fits MAKER_QUOTE in the maker's capital.
+- Decline in lastLook when a fresh price no longer supports the accepted payout. Answer well within
+  the confirm deadline: no slow work before the answer.
+- Ignore fields you don't know, and treat an unknown enum value as a state you can't act on.
+- On SIGINT and SIGTERM, await maker.close().
+- Give me one file, the npm install line, and the command to run it. Do not invent endpoints, fields
+  or SDK functions that are not on these pages.
+```
+
+## Pages a maker bot needs
+
+| Page | Answers |
+| --- | --- |
+| [Make markets](/hyperliquid/sdk/making) | `createMaker`: quote, bid, cancel, last look, close |
+| [Market making](/hyperliquid/guides/market-making) | Set up, the quoting rules, confirms, cash-outs, Hyperliquid coins for each leg |
+| [Maker collateral](/hyperliquid/guides/collateral) | What `MAKER_QUOTE` and every capital field mean |
+| [Maker channel](/hyperliquid/api-reference/websocket/maker) | Every event the bot receives |
+| [Limits and fees](/hyperliquid/limits-and-fees) | Every fee, limit and deadline |
+| [Errors](/hyperliquid/errors) | Every error code, and which to retry |
+| [Totalis RFQ rewards](/hyperliquid/liquidity-rewards) | How quotes and fills earn rewards, and what declines cost |
+
+[llms.txt](https://docs.totalis.trade/llms.txt) lists every page, for an assistant that should find the rest
+itself.
+
+## Starter bot
+
+The bot quotes every entry RFQ from the best asks on Hyperliquid, sized to your capital, and declines an accept
+when a fresh price no longer supports it. It passes on every cash-out.
+
+It prices legs as if they were independent. It passes on two legs of one question, but not on two questions
+about one game, such as a team's win and the game's total. Price those together, or pass on them, before you raise
+`MAX_NET_STAKE`.
+
+```bash
+npm install @totalis/hip4-client viem
+npm install -D tsx
+TOTALIS_MAKER_KEY=ttk_... TOTALIS_MAKER_ID=... TOTALIS_WALLET_KEY=0x... npx tsx bot.ts
+```
+
+```ts bot.ts
+import { createMaker, type EntryRfq, type MakerAcceptance } from "@totalis/hip4-client/maker";
+import { privateKeyToAccount } from "viem/accounts";
+
+// Your settings. Amounts are atomic USDC: 6 decimals, so 1 USDC is 1_000_000n.
+const EDGE = 0.05; // quote 5% below fair: payout = net_stake / P(all legs win) * (1 - EDGE)
+const MAX_SPREAD = 0.05; // skip a leg whose best ask - best bid is wider than 5 cents
+const MAX_NET_STAKE = 100_000_000n; // skip RFQs above 100 USDC of net stake
+const BOOK_TTL_MS = 1_000; // reuse a Hyperliquid book read for 1 second
+
+const maker = createMaker({
+  environment: "production",
+  apiKey: process.env.TOTALIS_MAKER_KEY!,
+  makerId: process.env.TOTALIS_MAKER_ID!,
+  signer: privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`),
+  // Re-price at accept time, and decline if the price moved against you.
+  lastLook: async (acceptance) => ((await stillGood(acceptance)) ? "CONFIRM" : "DECLINE"),
+  onConfirmError: (error, acceptance) => console.error("confirm failed", acceptance?.quote_id, error),
+});
+
+// Hyperliquid books, read by coin: "#" + (10 * outcome_id + side), side 0 for YES and 1 for NO.
+type Leg = { readonly outcome_id: string; readonly side: "YES" | "NO" };
+const coinOf = (leg: Leg) => `#${10 * Number(leg.outcome_id) + (leg.side === "YES" ? 0 : 1)}`;
+const books = new Map<string, { at: number; ask: number; spread: number }>();
+
+async function bestAsk(leg: Leg): Promise<number | undefined> {
+  const coin = coinOf(leg);
+  let book = books.get(coin);
+  if (book === undefined || Date.now() - book.at > BOOK_TTL_MS) {
+    const response = await fetch("https://api.hyperliquid.xyz/info", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "l2Book", coin }),
+    });
+    if (!response.ok) return undefined;
+    const { levels } = (await response.json()) as { levels: [{ px: string }[], { px: string }[]] };
+    const [bids, asks] = levels;
+    if (bids[0] === undefined || asks[0] === undefined) return undefined;
+    book = { at: Date.now(), ask: Number(asks[0].px), spread: Number(asks[0].px) - Number(bids[0].px) };
+    books.set(coin, book);
+  }
+  return book.spread <= MAX_SPREAD ? book.ask : undefined;
+}
+
+// Each outcome's question, to pass on legs that share one. Pricing multiplies legs as if independent.
+let questionOf = new Map<string, string | null>();
+async function refreshMarkets() {
+  const next = new Map<string, string | null>();
+  for await (const market of maker.listMarkets()) next.set(market.outcome_id, market.native_question_id);
+  questionOf = next;
+}
+setInterval(() => refreshMarkets().catch(console.error), 60_000);
+
+function independent(legs: readonly Leg[]): boolean {
+  const questions = legs.map((leg) => questionOf.get(leg.outcome_id));
+  if (questions.some((q) => q === undefined)) return false; // unknown market
+  const known = questions.filter((q) => q !== null);
+  return new Set(known).size === known.length;
+}
+
+// The payout to quote, or undefined to pass. The ask is what it costs to buy each leg on Hyperliquid.
+async function price(legs: readonly Leg[], netStake: bigint): Promise<bigint | undefined> {
+  if (!independent(legs)) return undefined;
+  let fair = 1;
+  for (const leg of legs) {
+    const ask = await bestAsk(leg);
+    if (ask === undefined) return undefined;
+    fair *= ask;
+  }
+  return BigInt(Math.floor((Number(netStake) / fair) * (1 - EDGE)));
+}
+
+// MAKER_QUOTE in your capital is the most a new quote may promise (payout - net stake).
+let quotable = 0n;
+async function refreshCapital() {
+  const { data } = await maker.client.GET("/v1/makers/{maker_id}/capital", {
+    params: { path: { maker_id: process.env.TOTALIS_MAKER_ID! } },
+  });
+  const action = data?.actions.find((a) => a.action === "MAKER_QUOTE");
+  quotable = data?.context.freshness === "CURRENT" && action?.available ? BigInt(action.available) : 0n;
+}
+setInterval(() => refreshCapital().catch(console.error), 5_000);
+
+async function quoteEntry(rfq: EntryRfq) {
+  if (rfq.net_stake === undefined) return; // absent while the taker fee is unknown
+  const netStake = BigInt(rfq.net_stake);
+  if (netStake > MAX_NET_STAKE) return;
+  const payout = await price(rfq.legs, netStake);
+  if (payout === undefined || payout <= BigInt(rfq.stake)) return;
+  if (payout - netStake > quotable) return;
+  await maker.quote(rfq, { payout });
+}
+
+// At accept time: confirm only if a fresh price would still quote at least this payout.
+async function stillGood(acceptance: MakerAcceptance): Promise<boolean> {
+  if (acceptance.kind !== "ENTRY") return false; // this bot places no cash-out bids
+  const { legs, stake, payout, taker_fee_bps } = acceptance.entry;
+  const netStake = BigInt(stake) - (BigInt(stake) * BigInt(taker_fee_bps)) / 10_000n;
+  books.clear();
+  const fresh = await price(legs, netStake);
+  return fresh !== undefined && fresh >= BigInt(payout);
+}
+
+await Promise.all([refreshCapital(), refreshMarkets()]);
+maker.onRfq(
+  async (rfq) => {
+    if (rfq.kind === "ENTRY") await quoteEntry(rfq);
+    // CASHOUT: only you, the maker backing the position, get it. This bot passes.
+  },
+  (error) => console.error("rfq failed", error),
+);
+
+process.once("SIGINT", async () => {
+  await maker.close(); // cancels your open quotes, then closes the stream
+  process.exit(0);
+});
+```
+
+| Setting | Does |
+| --- | --- |
+| `EDGE` | Your margin. A payout `EDGE` below the fair payout earns that share of the net stake on average, if the asks are fair. |
+| `MAX_SPREAD` | Passes on a leg whose Hyperliquid book is wider, in price per share. |
+| `MAX_NET_STAKE` | Passes on larger RFQs. |
+| `BOOK_TTL_MS` | How long a book read is reused. Hyperliquid limits info requests per IP. |
+
+The starter bot reads books over HTTP. A bot that quotes many RFQs should hold Hyperliquid's WebSocket
+`l2Book` subscription for each coin instead, and price from the latest book
+([Price entries](/hyperliquid/guides/market-making#price-entries)).
+
+## Check the code you get back
+
+| Look for | Right |
+| --- | --- |
+| Prices on `stake` | Prices on `net_stake`. The taker fee comes off `stake` first. |
+| `Number` or floats for amounts sent to Totalis | `bigint` atomic USDC, 6 decimals |
+| A quote while an accept waits for an answer | The SDK holds it back. Raw API calls get `409 STATE_CONFLICT`. |
+| Slow work before answering an accept | A cached price and a loaded signer. A missed deadline withdraws your open quotes and counts as a miss ([Honour multiplier](/hyperliquid/liquidity-rewards#honour-multiplier)). |
+| A confirm the bot can't cover | Size quotes from `MAKER_QUOTE`. A capacity error after an accept counts as a miss. |
+| A strict schema that rejects new fields | Ignore unknown fields ([Compatibility](/hyperliquid/guides/market-making#compatibility)). |
+| A cash-out bid without `legState` | `maker.readCashoutPosition(rfq)`, then `maker.bid(rfq, { price, legState })` |
+| An exit without `maker.close()` | Quotes stay up until a missed confirm withdraws them. |
