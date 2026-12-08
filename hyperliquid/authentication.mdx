@@ -9,9 +9,9 @@ curl https://hip4-api.totalis.trade/v1/me \
   -H "Authorization: Bearer $TOTALIS_API_KEY"
 ```
 
-A key authenticates the call. The vault contract only moves funds with a signature from the funds' owner, or
-from a [vault agent](/hyperliquid/build/partner-frontend#vault-agents) the owner granted, sent in the request body. Market reads need no key and ignore one. Get deployment and the RFQ reads need no key
-either, but an invalid, expired or revoked key on them returns `401`.
+A key authenticates the call. Financial commands that require a signature carry it in the request body.
+[Who signs what](#who-signs-what) identifies the signer for each command. Market reads need no key and ignore one.
+Get deployment and the RFQ reads need no key either, but an invalid, expired or revoked key on them returns `401`.
 
 | Credential | For | Issued by |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ that account can use.
 | Account | Approved by | Signs trades | Reads |
 | --- | --- | --- | --- |
 | Yours | Your account's wallet | Your account's wallet (`wallet` in [Get identity](/hyperliquid/api-reference/account/get-identity)) | `/v1/me/...` |
-| A maker (`maker_id`) | The maker wallet | The maker wallet (`signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)) | `/v1/me/positions`, `/v1/me/activity` and `/v1/me/operations` for the maker, plus the [maker routes](#maker-routes) |
+| A maker (`maker_id`) | The maker controller | The maker quote signer (`signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)) | `/v1/me/positions`, `/v1/me/activity` and `/v1/me/operations` for the maker, plus the [maker routes](#maker-routes) |
 
 - The key alone selects the account, chain and vault. No header or parameter does.
 - A key for a maker naming another `maker_id` gets `404`.
@@ -69,7 +69,8 @@ In the [Totalis app](https://app.totalis.trade/account/api-keys), under Account,
 3. Copy the key. It is shown once.
 
 Rotating takes the same approval and keeps the name and scopes. The old key can overlap for none, one
-hour or 24 hours. Revoking needs no signature and takes effect at once. If a create or rotate retry
+hour or 24 hours. Both keys count toward the [live key limit](/hyperliquid/limits-and-fees#limits) during the overlap.
+Revoking needs no signature and takes effect at once. If a create or rotate retry
 returns `SECRET_UNAVAILABLE`, the secret was issued and cannot be shown again: revoke that key and create another. An API key cannot create, rotate or revoke
 keys.
 
@@ -112,6 +113,7 @@ expiry (30 when omitted), and `overlap_seconds` is 0 to 86400 (3600 when omitted
 | Taker | Yours | `preset: "TAKER"` | `identity:read`, `account:read`, `account:stream`, `replay:read`, `rfq:write`, `quote:read`, `quote:accept`, `position:cashout`, `sponsorship:use`, `funding:deposit`, `funding:withdraw` |
 | Maker | The maker | `preset: "MAKER"` | `rfq:read`, `quote:read`, `quote:write`, `replay:read`, `vault:read` |
 | Maker collateral | The maker | `scopes`, listed | `vault:read`, `vault:write`, `operations:submit` |
+| [Observe RFQs](/hyperliquid/guides/market-making#observe-rfqs-without-quoting) | The maker | `scopes`, listed | `rfq:read` |
 
 Issue a key with a `preset` or a `scopes` list, not both. The venue expands a preset to its scopes, and the SDK
 checks the challenge grants exactly those before the wallet signs (`TAKER_SCOPES`, `QUOTING_BOT_SCOPES` and
@@ -123,18 +125,17 @@ issue both maker sets from its wallet session ([Manage keys](/hyperliquid/guides
 
 If your account signs in with its own wallet, you already hold that wallet's private key. For an account created in the Totalis app, the wallet
 is embedded in the app. To sign from code, export its key once in a browser: Account, then Private key, then
-**Export private key**. A maker needs it for everything after signup. Check its address equals `wallet` in `GET /v1/me`, or for a maker, `signer` in
-[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). A maker key cannot call `GET /v1/me`.
+**Export private key**. Check its address against `wallet` in `GET /v1/me`. For a maker, check `controller`
+and `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). A maker key cannot call `GET /v1/me`.
 
 <Warning>
 The exported key also signs withdrawals. Anyone who has it can withdraw everything the account holds.
 Keep only the balance your bot needs.
 </Warning>
 
-A maker is one wallet too. Its bot signs confirmations with that wallet's key, the same key that funds
-and withdraws the maker. Anyone who has it controls the maker, so keep only the collateral your bot needs.
-A maker cannot move to another wallet: see [Your maker wallet](/hyperliquid/guides/market-making#your-maker-wallet)
-and [Move maker funds](/hyperliquid/guides/collateral#move-maker-funds).
+A maker can use a [separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer) for
+confirmations. The controller approves maker API keys, controls withdrawals and registers the quote signer
+on the maker vault. A taker's vault agent is authorized separately through `AgentGrant`.
 
 ## Who signs what
 
@@ -142,8 +143,8 @@ and [Move maker funds](/hyperliquid/guides/collateral#move-maker-funds).
 | --- | --- | --- | --- |
 | Accept an entry quote | Your wallet, or its vault agent | `TakerAccept` | `taker_signature` |
 | Accept a cash-out quote | The owner, or its vault agent | `SellBack` | `taker_signature` |
-| Confirm an entry quote | The maker wallet | `Quote` | `maker_signature` |
-| Confirm a cash-out quote | The maker wallet that backs the position | `SellBack` | `maker_signature` |
+| Confirm an entry quote | The maker quote signer | `Quote` | `maker_signature` |
+| Confirm a cash-out quote | The backing maker's quote signer | `SellBack` | `maker_signature` |
 | Set your wallet's approval for entries | Your wallet | USDC `Permit` | `POST /v1/me/wallet-approval` `signature`. An entry then draws any shortfall from it, with nothing added to the accept. |
 | Bridge USDC from HyperCore into an entry | Your wallet | `HyperliquidTransaction:SendAsset` | None. Sent to Hyperliquid once the accept answers `ACCEPTED`, within 4 seconds of sending the accept. |
 | Deposit | Your wallet | USDC `ReceiveWithAuthorization` | [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) `authorization_signature` |
