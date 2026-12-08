@@ -1,5 +1,5 @@
 ---
-title: 'Totalis RFQ Rewards'
+title: 'Totalis RFQ rewards'
 sidebarTitle: 'Liquidity rewards'
 icon: 'gift'
 description: 'Daily rewards for competitive quotes and fills on Totalis RFQs.'
@@ -35,52 +35,54 @@ An entry RFQ is scored when it was filled and:
 
 At the RFQ Time, from Hyperliquid order books (YES and NO books combined):
 
-- every leg mid is between 3¢ and 97¢ inclusive;
-- every leg's spread at $500 of depth (average buy price − average sell price) is 5¢ or less;
-- the fair multiplier, 1 ÷ product of leg mids, is 1,000 or less.
+- every leg mid is between 0.03 and 0.97 inclusive;
+- every leg's spread at $500 of depth (average buy price - average sell price) is 0.05 or less;
+- the fair multiplier, `1 / (product of leg mids)`, is 1,000 or less.
 
-## Quote Points
+## Quote points
 
 Each scored RFQ is worth 1 quote point, earned over the time from the RFQ Time until the fill.
 
 ```text
-At each moment from the RFQ Time until the fill:
-  gap          = (best payout − your payout) ÷ best payout
-  price score  = (1 − gap ÷ 5%)², or 0 when the gap is 5% or more
-  share        = your price score ÷ sum of the top 3 price scores, or 0 outside the top 3
-  weight       = 1.5 − t ÷ 10 s for the first 5 s, then 1
+At each moment t, in seconds from the RFQ Time (t = 0) until the fill (t = T):
+  gap(t)    = (best payout - your payout) / best payout
+  score(t)  = (1 - gap(t) / 0.05) ^ 2 when gap(t) < 0.05, else 0
+  share(t)  = score(t) / (sum of the top 3 scores at t) when yours is in the top 3, else 0
+  weight(t) = 1.5 - t / 10 when t < 5, else 1
 
-quote points = Σ (weight × share) ÷ Σ weight
+quote points = integral of weight(t) * share(t) from 0 to T
+             / integral of weight(t) from 0 to T
 ```
 
-- `t` is the time from the RFQ Time. The best payout is the highest live payout at that moment.
+- The best payout is the highest live payout at that moment, across makers.
+- `quote_points` under [Estimate your reward](#estimate-your-reward) computes this from your quote history.
 - A quote is live from when Totalis receives it until it is replaced, cancelled or expires, or the RFQ fills.
 - Only makers with a quote live at the fill are scored.
 - Quotes from excluded makers, self-quotes and quotes blocked by maker error do not count.
 - A maker that declines or times out earns 0 quote points on that RFQ.
 
-## Fill Points
+## Fill points
 
 ```text
-fill points = √(net stake × (payout − net stake))
+fill points = sqrt(net stake * (payout - net stake))
 ```
 
 The maker of the filled quote earns fill points.
 
-## Self-Trading and Wash Trading
+## Self-trading and wash trading
 
 Self-quotes (from the RFQ's wallet) earn nothing, don't rank or count for honour, and void a filled RFQ.
 
 Related-wallet churn, wash trading and circular volume are reviewed daily, and lose some or all of the day's reward. Repeat offenders risk being blacklisted from rewards.
 
-## Honour Multiplier
+## Honour multiplier
 
 ```text
-decline rate = misses ÷ max(accepted quotes, 20), over the trailing 7 UTC days
+decline rate = misses / max(accepted quotes, 20), over the trailing 7 UTC days
 
-multiplier   = 1                           at a rate of 3% or less
-             = 1 − (rate − 3%) ÷ 17%       above 3%
-             = 0                           at 20% or more
+multiplier   = 1                                 when decline rate <= 0.03
+             = 1 - (decline rate - 0.03) / 0.17  when 0.03 < decline rate < 0.20
+             = 0                                 when decline rate >= 0.20
 ```
 
 Each day's multiplier uses the decline rate at the end of that UTC day.
@@ -121,9 +123,13 @@ Accepted quotes are counted over the trailing 7 UTC days. Rates between rows fol
 Your points are the sum over the day's scored RFQs.
 
 ```text
+daily pool = min(0.10 * scored net stake of the day, 1000) USDC
+quote pool = 0.30 * daily pool
+fill pool  = 0.70 * daily pool
+
 daily payout =
-    quote pool × (multiplier × quote points) ÷ sum of (multiplier × quote points) across makers
-  + fill pool  × (multiplier × fill points)  ÷ sum of (multiplier × fill points) across makers
+    quote pool * (multiplier * quote points) / sum of (multiplier * quote points) across makers
+  + fill pool  * (multiplier * fill points)  / sum of (multiplier * fill points) across makers
 ```
 
 - A pool with no points is not paid.
@@ -132,15 +138,119 @@ daily payout =
 ### Fill pool cap
 
 ```text
-fill pool cap = 50% × your net stake filled that day
+fill pool cap = 0.50 * your net stake filled that day
 ```
 
 - Your net stake filled is the sum of net stakes on the day's scored RFQs that you filled.
-- If your fill pool reward is above your cap, you're paid your cap. The excess goes to makers below their caps, pro rata by multiplier × fill points. This repeats until no maker is above their cap.
+- If your fill pool reward is above your cap, you're paid your cap. The excess goes to makers below their caps, pro rata by `multiplier * fill points`. This repeats until no maker is above their cap.
 - If every maker reaches their cap, the rest of the fill pool is not paid.
 - The quote pool is not capped.
 
 Example: a $700 fill pool. A filled $200 of net stake and B filled $10,000. Before the cap, A would get $350 and B $350. A's cap is $100, so A gets $100 and the $250 excess goes to B, who gets $600.
+
+## Estimate your reward
+
+The functions below compute the rules on this page, in Python with no dependencies. Your points are the sum over
+the day's scored RFQs, and the asserts at the end check this page's examples. Official scores and payouts are in the
+[Totalis API](https://docs.monarch.fast/totalis-api).
+
+```python
+from math import sqrt
+
+QUOTE_SHARE, FILL_SHARE = 0.30, 0.70
+
+
+def daily_pool(scored_net_stake):
+    """USDC for one UTC day: 10% of the day's scored net stake, at most 1,000."""
+    return min(0.10 * scored_net_stake, 1000.0)
+
+
+def honour_multiplier(misses, accepted_quotes, excluded=False):
+    """Trailing 7 UTC days, read at the end of the day. `excluded`: the day falls in
+    the 3 UTC days after a day at 20% or more, which pay 0."""
+    if excluded:
+        return 0.0
+    rate = misses / max(accepted_quotes, 20)
+    if rate <= 0.03:
+        return 1.0
+    if rate >= 0.20:
+        return 0.0  # and excluded for the next 3 UTC days
+    return 1 - (rate - 0.03) / 0.17
+
+
+def fill_points(net_stake, payout):
+    """For the maker of the filled quote. USDC amounts."""
+    return sqrt(net_stake * (payout - net_stake))
+
+
+def _weight_integral(t):
+    """Integral of weight from 0 to t seconds: 1.5 - t / 10 for the first 5 s, then 1."""
+    return 1.5 * t - t * t / 20 if t <= 5 else 6.25 + (t - 5)
+
+
+def quote_points(segments, maker):
+    """One scored RFQ. `segments` covers the RFQ Time to the fill in order, as
+    (start_s, end_s, {maker: live payout}), with live quotes unchanged inside each.
+    Leave out excluded makers, self-quotes and quotes blocked by maker error.
+    A maker that declined or timed out on this RFQ earns 0: leave its quotes out."""
+    if not segments or maker not in segments[-1][2]:
+        return 0.0  # no quote live at the fill
+    earned = 0.0
+    for start, end, payouts in segments:
+        if maker not in payouts:
+            continue
+        best = max(payouts.values())
+        scores = {m: max(0.0, 1 - ((best - p) / best) / 0.05) ** 2 for m, p in payouts.items()}
+        top3 = sorted(scores, key=scores.get, reverse=True)[:3]
+        if maker not in top3:
+            continue
+        share = scores[maker] / sum(scores[m] for m in top3)
+        earned += share * (_weight_integral(end) - _weight_integral(start))
+    return earned / _weight_integral(segments[-1][1])
+
+
+def fill_pool_payouts(fill_pool, makers):
+    """`makers`: {name: (multiplier * fill points, net stake filled)}. Returns {name: USDC}."""
+    paid = {m: 0.0 for m in makers}
+    open_ = {m for m, (w, _) in makers.items() if w > 0}
+    left = fill_pool
+    while open_ and left > 0:
+        total = sum(makers[m][0] for m in open_)
+        share = {m: left * makers[m][0] / total for m in open_}
+        over = {m for m in open_ if share[m] >= 0.5 * makers[m][1]}
+        if not over:
+            paid.update(share)
+            break
+        for m in over:
+            paid[m] = 0.5 * makers[m][1]  # the cap: 50% of net stake filled
+            left -= paid[m]
+        open_ -= over
+    return paid  # with every maker capped, the rest is not paid
+
+
+def quote_pool_payouts(quote_pool, makers):
+    """`makers`: {name: multiplier * quote points}. Not capped."""
+    total = sum(makers.values())
+    return {m: quote_pool * w / total if total else 0.0 for m, w in makers.items()}
+
+
+# Checks against the examples on this page.
+assert round(honour_multiplier(1, 20), 2) == 0.88  # 5%
+assert round(honour_multiplier(3, 40), 2) == 0.74  # 7.5%
+assert honour_multiplier(4, 20) == 0.0  # 20%: excluded
+assert honour_multiplier(0, 20, excluded=True) == 0.0
+assert quote_points([], "A") == 0.0
+assert fill_pool_payouts(700, {"A": (1, 200), "B": (1, 10_000)}) == {"A": 100.0, "B": 600.0}
+assert quote_points([(0, 8, {"A": 100})], "A") == 1.0
+assert quote_points([(0, 8, {"A": 100, "B": 100})], "A") == 0.5
+```
+
+To estimate a day, for each maker:
+
+1. Sum `quote_points` and `fill_points` over the day's scored RFQs.
+2. Multiply both sums by the maker's `honour_multiplier`.
+3. Pay out with `quote_pool_payouts(QUOTE_SHARE * pool, ...)` and `fill_pool_payouts(FILL_SHARE * pool, ...)`,
+   with `pool = daily_pool(...)`, and add the two.
 
 ## Claim
 
