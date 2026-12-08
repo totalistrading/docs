@@ -1,18 +1,19 @@
 ---
 title: 'Partner webhooks'
 icon: 'webhook'
-description: 'Get sign-ups, positions, balances and account updates for your users pushed to your server, signed per Standard Webhooks: the events, their data, verification, delivery and replay.'
+description: 'Get sign-ups, positions, balances and account updates for your users pushed to your server, signed per Standard Webhooks.'
 ---
 
 Totalis posts events about your users to one HTTPS URL on your server: new accounts, positions opened, claimed,
-sold back and settled, balance changes with the account's whole value, and operation and withdrawal updates. You
-stop polling for them. Delivery follows
+sold back and settled, balance changes, and operation and withdrawal updates. Delivery follows
 [Standard Webhooks](https://www.standardwebhooks.com/), so any Standard Webhooks library verifies it.
 
 ## Set up
 
-Email [founders@totalis.trade](mailto:founders@totalis.trade) with your HTTPS URL. Totalis registers it and sends you a signing secret once:
-`whsec_` followed by 32 random bytes in base64. Store it like a password.
+1. Email [founders@totalis.trade](mailto:founders@totalis.trade) with your HTTPS URL.
+2. Totalis registers it and sends you a signing secret once: `whsec_` followed by 32 random bytes in base64. Store
+   it like a password.
+3. [Verify](#verify) each request, store the event, and answer `2xx`.
 
 | Change | How |
 | --- | --- |
@@ -20,9 +21,10 @@ Email [founders@totalis.trade](mailto:founders@totalis.trade) with your HTTPS UR
 | Test delivery | Ask us for a `ping`. |
 | Stop | Email us. Undelivered events are dropped. |
 
-The URL must be `https://` on a public address, with no credentials or fragment. You get events Totalis records
-while your webhook is set. Nothing from before is sent, though the first events can be from shortly before. Every
-event stays readable for 30 days: see [Replay](#replay).
+The URL must be `https://` on a public address, with no credentials or fragment
+([URL limit](/hyperliquid/limits-and-fees#partner-webhooks)). You get events Totalis records while your webhook is
+set. Nothing from before is sent, though the first events can be from shortly before. Missed events stay readable
+through [Replay](#replay).
 
 ## Events
 
@@ -48,7 +50,7 @@ Each event is one `POST` with a JSON body:
 | --- | --- | --- |
 | `account.created` | A wallet you admitted created its Totalis account | `wallet`, `created_at` |
 | `position.opened` | A position opened with one of your [builder codes](/hyperliquid/build/builder-codes) | A fill, `kind` `ACCEPT` |
-| `position.claimed` | Such a position was claimed | A fill, `kind` `CLAIM`. `amount` is before the profit fee; the owner received `amount` − `fee`. |
+| `position.claimed` | Such a position was claimed | A fill, `kind` `CLAIM`. `amount` is before the profit fee; the owner received `amount - fee`. |
 | `position.sold_back` | Such a position was cashed out to the vault | A fill, `kind` `CASH_OUT` |
 | `position.settled` | Such a position settled. A win's profit is claimed later; anything else pays out or closes at once. | A [settlement](#settlement) |
 | `balance.updated` | The vault balance or wallet USDC of an account you admitted changed | A [balance](#balance) |
@@ -121,16 +123,16 @@ do not recognise.
 | `settled_amount` | What the position settled for, gross |
 | `credited` | What settlement paid into the owner's vault balance at once |
 | `claimable` | Profit left to claim, gross. Only a `WIN` has any. |
-| `claim_fee` | The fee the claims take from `claimable`, in total: `floor(claimable × fee_bps / 10000)` |
+| `claim_fee` | The fee the claims take from `claimable`, in total: `floor(claimable * fee_bps / 10000)` |
 | `share_bps` | As on a fill |
 | `time`, `block_number`, `log_index`, `transaction_hash` | Where it settled on HyperEVM |
 
-The owner receives `credited` + `claimable` − `claim_fee` in all, and every amount is known when the position
+The owner receives `credited + claimable - claim_fee` in all, and every amount is known when the position
 settles:
 
 | `settlement_kind` | `credited` | `claimable` |
 | --- | --- | --- |
-| `WIN` | The stake | `settled_amount` − stake, paid by a later claim (`position.claimed`) less `claim_fee` |
+| `WIN` | The stake | `settled_amount - stake`, paid by a later claim (`position.claimed`) less `claim_fee` |
 | `PARTIAL` | `settled_amount` | `0`: nothing to claim |
 | `LOSS`, `EARLY_LOST` | `0` | `0` |
 
@@ -213,10 +215,15 @@ Answer `2xx` as soon as you have stored the event, and do the work after. A slow
 ## Replay
 
 If your endpoint is down longer than the retries, read what you missed from your server with your partner server
-key: [`GET /v1/partner/webhook-events`](/hyperliquid/api-reference/partners/list-webhook-events). It
-lists every event Totalis queued for you in the last 30 days, delivered or not, oldest first. Each item has the
-`event` exactly as it was posted, its delivery `status` (`PENDING`, `DELIVERED` or `FAILED`), `attempts`,
-`queued_at` and `delivered_at`.
+key: [`GET /v1/partner/webhook-events`](/hyperliquid/api-reference/partners/list-webhook-events). It lists every
+event Totalis queued for you within the [replay window](/hyperliquid/limits-and-fees#partner-webhooks), delivered or
+not, oldest first.
+
+| Item field | Value |
+| --- | --- |
+| `event` | Exactly as it was posted |
+| `status` | `PENDING`, `DELIVERED` or `FAILED` |
+| `attempts`, `queued_at`, `delivered_at` | Its delivery so far |
 
 ```ts
 import { createPartnerServer } from "@totalis/hip4-client/partner";
@@ -232,9 +239,8 @@ for (;;) {
 }
 ```
 
-`next_cursor` follows the last event even on the last page, so keep it and read again later for new events. A
-cursor never skips an event: one still being written appears after it. Handle each `event` as if it had been posted,
-and dedupe on its `id`.
+`next_cursor` follows the last event even on the last page: keep it and read again later for new events. A cursor
+never skips an event; one still being written appears after it. Handle each `event` as if it had been posted.
 
 ## Your users' balances
 
@@ -244,10 +250,13 @@ transfer into or out of the wallet outside Totalis. For a live view of one accou
 
 To read an admitted account's value on demand, call
 [`GET /v1/partner/accounts/{wallet}/account-value`](/hyperliquid/api-reference/partners/get-user-account-value)
-from your server with your partner server key. It returns the same body as `balance.updated` and needs no key or
-session of the user's, so it keeps working after theirs lapse. Use it for a first value when you start tracking a
-wallet, or to re-read one that arrived `UNKNOWN`. It reads only wallets you admitted that still sign for the account
-they opened. Any other wallet returns `404 NOT_FOUND`.
+from your server with your partner server key.
+
+- It returns the same body as `balance.updated`.
+- It needs no key or session of the user's, so it keeps working after theirs lapse.
+- Use it for a first value when you start tracking a wallet, or to re-read one that arrived `UNKNOWN`.
+- It reads only wallets you admitted that still sign for the account they opened. Any other wallet returns
+  `404 NOT_FOUND`.
 
 ```ts
 const value = await partner.accountValue("0x3f5ce5fbfe3e9af3971dd833d26ba9b5c936f0be");

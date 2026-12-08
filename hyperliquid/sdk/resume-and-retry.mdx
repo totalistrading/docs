@@ -7,7 +7,14 @@ description: 'Sign, persist and send each action in steps so an app survives a r
 
 Each one-call action on [Trade](/hyperliquid/sdk/trading) is a sign step and a send step. Call the steps yourself
 to store the signed record between them. After a reload, send or recover the stored record: nothing is signed
-twice, and nothing trades twice.
+twice, and nothing trades twice. The SDK resends safely ([Retries](#retries)) and throws the [Errors](#errors) below.
+
+## Steps
+
+1. Sign. The record is plain JSON.
+2. Save it in your own durable storage before you send it.
+3. Send it.
+4. After a reload, send the stored record, or recover it with the last column. Nothing is signed again.
 
 | One call | Steps | Follow after a restart |
 | --- | --- | --- |
@@ -18,8 +25,6 @@ twice, and nothing trades twice.
 | `exitToCore` | `signCoreExit`, `sendCoreExit` | `waitForCoreExit` |
 | `returnToCore` | `signReturnToCore`, `sendReturnToCore` | `sendReturnToCore` again, then `waitForCoreExit` |
 | `approveWallet` | `readWalletApproval`, `signWalletApproval`, `sendWalletApproval` | `recoverWalletApproval` |
-
-Every signed record is plain JSON. Save it in your own durable storage before you send it.
 
 ## Entry and cash-out
 
@@ -33,15 +38,13 @@ const result = await totalis.sendAcceptance(signed, { onRecord: save });
 const resumed = await totalis.recoverAcceptance(await load(), { onRecord: save }); // never signs again
 ```
 
-To pick the quote yourself, list them with [`watchQuotes`](/hyperliquid/sdk/trading#watch-quotes-yourself). A
-quote stays takeable while it is listed.
+A quote stays takeable while it is listed in [`watchQuotes`](/hyperliquid/sdk/trading#watch-quotes-yourself).
 
 ### Sign the funding first
 
-The funding depends only on the stake, so it can be readied before a quote is chosen. Then only `TakerAccept`
-is left to sign once you pick, and the accept goes out straight after. Makers replace their quotes as their
-prices move, so the less time between the pick and the send, the less often a quote is gone when the accept
-arrives. `openPosition` works this way.
+The funding depends only on the stake, so ready it while quotes arrive. Once you pick, only `TakerAccept` is left
+to sign and the accept goes out straight after. Makers replace quotes as prices move, so a shorter gap means fewer
+quotes gone when the accept arrives. `openPosition` works this way.
 
 ```ts
 const prepared = await totalis.prepareEntryFunding({ stake, core, cash }); // while quotes arrive
@@ -52,69 +55,65 @@ const result = await totalis.sendAcceptance(signed, { onRecord: save });
 
 A prepared funding is for one accept. If the venue refuses it with `QUOTE_REPLACED` or `QUOTE_EXPIRED` (the quote
 was just replaced), or the maker answers `DECLINED` or `TIMED_OUT`, nothing traded and any bridge was discarded.
-Prepare again for the next quote. Before you sign the next one, mark a refused record with `refused: error.code`
-and persist it, so `recoverAcceptance` answers it `NOT_ADMITTED` from the record without cancelling the RFQ the
-next accept uses.
+Prepare again for the next quote. Before you sign the next one, mark a refused record with `refused: error.code` and
+persist it. `recoverAcceptance` then answers it `NOT_ADMITTED` from the record, without cancelling the RFQ the next
+accept uses.
 
 ### `prepareEntryFunding({ stake, core, cash })`
 
-Readies the funding for `stake` without a quote, and returns it to pass to `signEntry` as `prepared`. It plans like
-`signEntry`, below. The venue draws the wallet's part from its [approval](#wallet-approval). When the approval left
-is short, it asks a permit first and waits until it lands. It signs any bridge from `core`.
+Readies the funding for `stake` without a quote, for `signEntry`'s `prepared`. It plans like `signEntry` and signs
+any bridge from `core`. When the wallet's [approval](#wallet-approval) left is short, it asks a permit first and
+waits until it lands.
 
 ### `signEntry({ quote, core, cash })`
 
-Without `prepared`, asks the wallet for every signature the entry needs, at once: `TakerAccept`, and any bridge.
-Signing sends nothing, so it can't land a permit: the approval left must already cover the wallet's part. It plans
-the funding from `cash` (a
-`spendableCash()` read) or, without it, from current balances: free vault cash first, then the wallet, then a
-bridge of `core` to the wallet. 0.05 USDC (`bridgeGasBuffer`) stays behind.
+Without `prepared`, asks the wallet for every signature the entry needs at once: `TakerAccept`, and any bridge.
+It plans the funding from `cash` (a `spendableCash()` read), or without it from current balances: free vault
+cash first, then the wallet, then a bridge of `core` to the wallet. 0.05 USDC (`bridgeGasBuffer`) stays behind.
 
-- `core` is the HyperCore spot USDC you offer. Leave it out to fund from the wallet alone. `core: null` means your
-  HyperCore read failed.
-- Pass `cash` to plan before the wallet prompt. Without it, the wallet is asked for `TakerAccept` while the
-  balances load, so a plan that fails throws after the prompt.
-- Throws `EntryError` `BALANCE_UNKNOWN` when the vault balance is not current.
-- Without `prepared`, throws `WalletApprovalError` `INSUFFICIENT_APPROVAL` when the approval left is short of the
-  wallet's part. Call `prepareEntryFunding` or `approveWallet` first.
+| Input or case | Behavior |
+| --- | --- |
+| `core` | The HyperCore spot USDC you offer. Leave it out to fund from the wallet alone. `core: null` means your HyperCore read failed. |
+| `cash` | Plans before the wallet prompt. Without it, the wallet is asked for `TakerAccept` while the balances load, so a plan that fails throws after the prompt. |
+| Vault balance not current | Throws `EntryError` `BALANCE_UNKNOWN` |
+| No `prepared`, approval left short of the wallet's part | Throws `WalletApprovalError` `INSUFFICIENT_APPROVAL`. Signing sends nothing, so it can't land a permit. Call `prepareEntryFunding` or `approveWallet` first. |
 
 ### `signCashout({ quote })`
 
 Has the owner, or its vault agent, sign a cash-out bid's `SellBack`: the terms under `quote.signing.sell_back`.
-An entry quote's signed terms are under `quote.signing.entry`; `payout` and `price` at the top level are for
+An entry quote's signed terms are under `quote.signing.entry`. `payout` and `price` at the top level are for
 display.
 
 ### `sendAcceptance(signed, { onRecord })`
 
-Sends either kind of record under its acceptance ID, and checks the answer echoes the record's IDs. An entry's
-bridge is sent only once the accept answers `ACCEPTED`, and only within `fundWindowMs` (4 seconds) of sending the
-accept. The venue waits at least 6 seconds from the accept's arrival for wallet USDC, so a bridge sent in that
-window keeps time to land. Any other answer discards it. It reads nothing after the answer.
+Sends either kind of record under its acceptance ID, and checks the answer echoes the record's IDs. It reads
+nothing after the answer.
+
+An entry's bridge is sent only once the accept answers `ACCEPTED`, and only within `fundWindowMs` (4 seconds) of
+sending the accept. The venue waits at least 6 seconds from the accept's arrival for wallet USDC, so a bridge sent
+in that window keeps time to land. Any other answer discards it.
 
 ### `recoverAcceptance(signed, { wait, onRecord })`
 
-Reads and fences the acceptance. It signs nothing, and never sends a bridge: the accept went out in another flow,
-so its window can't be shown to be open. A never-sent bridge is discarded, and a sent one with no answer stays
-`SENT`. It waits out `PENDING_CONFIRM` unless you pass `wait: false`.
+Reads and fences the acceptance. It signs nothing and never sends a bridge: the accept went out in another flow,
+so its window can't be shown to be open. A never-sent bridge is discarded. A sent one with no answer stays `SENT`.
+It waits out `PENDING_CONFIRM` unless you pass `wait: false`.
 
 ### Entry records and the bridge
 
 An entry record carries `version: 2` and a `bridgeState`: `SENT`, `LANDED`, `PROCESSED`, `REFUSED` or
-`DISCARDED`. `onRecord` is awaited with the record before the bridge is first sent and again on each new state.
+`DISCARDED`. `onRecord` is awaited with the record before the bridge is first sent, and again on each new state.
 Persist it over the stored one. `sendAcceptance` refuses a record from SDK 0.63 or older; `recoverAcceptance`
 only reads it.
 
 The result never waits for Hyperliquid:
 
-- `bridging` is set when this call sent the bridge. It resolves to Hyperliquid's answer, or `unknown` when none
-  came within `fundWindowMs` of the accept.
-- `bridged` is `{ amount, landed }` (amount in atomic USDC) once a bridge was sent, and never for one
-  Hyperliquid refused. `landed: "yes"` means Hyperliquid answered `ok`: unless the operation `COMMITTED`, that
-  cash is now in the wallet on HyperEVM, not on HyperCore. `"unknown"` means read the balances rather than
-  assume where it is.
+| Field | Is |
+| --- | --- |
+| `bridging` | Set when this call sent the bridge. Resolves to Hyperliquid's answer, or `unknown` with none within `fundWindowMs` of the accept. |
+| `bridged` | `{ amount, landed }` (atomic USDC) once a bridge was sent, never for one Hyperliquid refused. `landed: "yes"`: Hyperliquid answered `ok`, so unless the operation `COMMITTED` that cash is now in the wallet on HyperEVM, not on HyperCore. `"unknown"`: read the balances rather than assume. |
 
-See [If an entry fails after its bridge](/hyperliquid/build/partner-frontend#if-an-entry-fails-after-its-bridge)
-for what to show the user.
+What to show: [If an entry fails after its bridge](/hyperliquid/build/partner-frontend#if-an-entry-fails-after-its-bridge).
 
 ## Deposit
 
@@ -125,11 +124,12 @@ const { operation_id } = await totalis.sendDeposit(signed);
 await totalis.waitForOperation(operation_id); // COMMITTED when the cash is in the vault
 ```
 
-`signDeposit` signs a USDC authorization to the vault, valid for 10 minutes. `sendDeposit` sends it under
-`depositId` and answers with the operation. Sending the same record again resends the same bytes under the same
-key, so it never deposits twice. Both work with an API key or a wallet session. The record's `body` is flat:
-`{ amount, valid_after, valid_before, salt, authorization_signature }`, and the venue takes the account from the
-credential. A record signed by SDK 0.124 or older no longer sends: sign it again.
+- `signDeposit` signs a USDC authorization to the vault, valid for 10 minutes.
+- `sendDeposit` sends it under `depositId` and answers with the operation. Resending the same record sends the same
+  bytes under the same key, so it never deposits twice.
+- Both work with an API key or a wallet session. The venue takes the account from the credential.
+- `body` is flat: `{ amount, valid_after, valid_before, salt, authorization_signature }`. A record signed by SDK
+  0.124 or older no longer sends: sign it again.
 
 ## Withdrawal
 
@@ -142,9 +142,9 @@ await totalis.sendWithdrawal(signed, { onStarted: saveWithdrawal }); // resolves
 await totalis.waitForWithdrawal(withdrawalId);
 ```
 
-`signWithdrawal` signs the `Exit` for any part of the amount the wallet is short of, and the USDC payout.
-`sendWithdrawal` sends them under `idempotencyKey` and follows the withdrawal. `onStarted` gets the withdrawal ID
-once the venue admits it.
+- `signWithdrawal` signs the `Exit` for any part of the amount the wallet is short of, and the USDC payout.
+- `sendWithdrawal` sends them under `idempotencyKey` and follows the withdrawal.
+- `onStarted` gets the withdrawal ID once the venue admits it.
 
 ## Exit to HyperCore
 
@@ -155,10 +155,11 @@ const exit = await totalis.sendCoreExit(signed);
 await totalis.waitForCoreExit(exit.exit_id);
 ```
 
-`signCoreExit` signs an `Exit` of free vault cash to the account's HyperCore spot balance. It takes `purpose`
-(`ORDER` or `WITHDRAW`) and `activationFeeAccepted` for an account with no HyperCore account yet
-([Moving cash to HyperCore](/hyperliquid/build/partner-frontend#moving-cash-to-hypercore)). `sendCoreExit` sends
-it under `exitId` and answers once the exit is admitted. `waitForCoreExit` follows it until HyperCore credits it.
+- `signCoreExit` signs an `Exit` of free vault cash to the account's HyperCore spot balance. For an account with no
+  HyperCore account yet, it takes `purpose` (`ORDER` or `WITHDRAW`) and `activationFeeAccepted`
+  ([Moving cash to HyperCore](/hyperliquid/build/partner-frontend#moving-cash-to-hypercore)).
+- `sendCoreExit` sends it under `exitId` and answers once the exit is admitted.
+- `waitForCoreExit` follows it until HyperCore credits it.
 
 ## Return to HyperCore
 
@@ -169,18 +170,17 @@ const exit = await totalis.sendReturnToCore(signed);
 await totalis.waitForCoreExit(exit.exit_id);
 ```
 
-`signReturnToCore` signs a deposit of the wallet's available USDC and one exit of that plus the free vault cash.
-`sendReturnToCore` sends the deposit, waits for it to commit, then sends the exit. After a restart, call
-`sendReturnToCore` with the stored record again: each leg is resent with the same bytes. Both legs expire after
-about 10 minutes. Past that, sign a new return.
+- `signReturnToCore` signs a deposit of the wallet's available USDC, and one exit of that plus the free vault cash.
+- `sendReturnToCore` sends the deposit, waits for it to commit, then sends the exit.
+- After a restart, call `sendReturnToCore` with the stored record again. Each leg is resent with the same bytes.
+- Both legs expire after about 10 minutes. Past that, sign a new return.
 
 ## Wallet approval
 
-When free vault cash is short of an entry's stake, the venue draws the wallet's share from the wallet's USDC
-approval to WalletAccept, with nothing in the accept
-([Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval)). There is no per-entry USDC
-authorization. When the approval left is short, `openPosition` and `prepareEntryFunding` ask the wallet for one
-permit, wait until it lands, then fund the entry. `signEntry` without `prepared` asks none.
+How the approval funds an entry is on [Trade](/hyperliquid/sdk/trading#wallet-approval) and
+[Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval); there is no per-entry USDC
+authorization. When the approval left is short, `openPosition` and `prepareEntryFunding` ask one permit, wait
+until it lands, then fund the entry. `signEntry` without `prepared` asks none.
 
 | Option | Does |
 | --- | --- |
@@ -223,24 +223,28 @@ changed nothing:
 | `APPROVAL_UNKNOWN` | The approval or its nonce could not be read. Read it again. |
 | `INSUFFICIENT_APPROVAL` | The approval left is below what the entry needs, and no permit was asked |
 
-An entry that fails for its approval names `INSUFFICIENT_APPROVAL` from
-`entryFailure(record, operation, opened.outcome)`. One that fails for the wallet's USDC names `INSUFFICIENT_CASH`,
-and the acceptance's `reason` is `INSUFFICIENT_WALLET_USDC`.
+`entryFailure(record, operation, opened.outcome)` names `INSUFFICIENT_APPROVAL` for an entry that fails for its
+approval. For one that fails for the wallet's USDC, it names `INSUFFICIENT_CASH`, and the acceptance's `reason` is
+`INSUFFICIENT_WALLET_USDC`.
 
 ## Retries
 
 Each command is built once with its `Idempotency-Key`. After a network failure or a `BACKOFF` error, the SDK
 resends it byte for byte, up to five sends, backing off as [Back off](/hyperliquid/limits-and-fees#back-off)
-describes. Its own backoff is by default 250 ms, doubling with each resend up to 10 seconds, taken at random
-between half and all of that. Before each resend it waits the longer of that backoff and the response's
-`Retry-After` plus up to a second at random, so it never resends before `Retry-After`. After a network
-failure, which has no `Retry-After`, it waits the backoff alone. Change the number
-of sends with `retry: { attempts }`, or turn retries off with `retry: false`.
+describes.
+
+- Its own backoff starts at 250 ms and doubles with each resend, up to 10 seconds, taken at random between half
+  and all of that.
+- Before each resend it waits the longer of that backoff and the response's `Retry-After` plus up to a second at
+  random. It never resends before `Retry-After`.
+- After a network failure, which has no `Retry-After`, it waits the backoff alone.
+- `retry: { attempts }` changes the number of sends. `retry: false` turns retries off.
 
 ## Errors
 
 `unwrap` and every flow throw `ApiError` for a venue error, with `code`, `retry`, `status`, `requestId`,
-`fieldViolations` and `retryAfterMs`, plus `resend` on a flow command answered `BACKOFF`. Its `retry` says what to do next:
+`fieldViolations` and `retryAfterMs`, plus `resend` on a flow command answered `BACKOFF`. Its `retry` says what to
+do next:
 
 | `retry` | Do |
 | --- | --- |
@@ -248,8 +252,8 @@ of sends with `retry: { attempts }`, or turn retries off with `retry: false`.
 | `REFRESH` | Re-read state, then decide on a new command with a new key |
 | `NEVER` | Stop. `SECRET_UNAVAILABLE` means revoke the key and create another. |
 
-`NetworkError` means the outcome is unknown: the command may have reached the venue. When it carries `resend`, call it, never a
-new command, so it cannot run twice.
+`NetworkError` means the outcome is unknown: the command may have reached the venue. When it carries `resend`,
+call it, never a new command, so it cannot run twice.
 
 ```ts
 import { ApiError, NetworkError } from "@totalis/hip4-client";

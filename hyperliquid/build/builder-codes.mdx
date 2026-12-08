@@ -1,47 +1,22 @@
 ---
 title: 'Builder codes'
 icon: 'tag'
-description: 'A builder code credits you with your revenue share on the RFQs your app sends, at no cost to your users. It counts for accounts you admitted, and from your registered origin. Your report API, payouts and revocation.'
+description: 'A builder code credits you with your revenue share on the RFQs your app sends, at no cost to your users. How a code counts, your report API, payouts and revocation.'
 ---
 
 A builder code credits you, the partner whose app sent an RFQ, with your revenue share on it. The positions it
-opens, and the fees they pay, count toward your share. It adds nothing to what the user pays. Codes look like
-`tot_rfq_production_` followed by 32 hex characters. Totalis issues them: see [Get access](/hyperliquid/build/overview#get-access).
+opens, and the fees they pay, count toward your share. It adds nothing to what the user pays.
+
+Codes look like `tot_rfq_production_` followed by 32 hex characters. Totalis issues them: see
+[Get access](/hyperliquid/build/overview#get-access).
 
 | Code | Counts |
 | --- | --- |
 | Account code | On every RFQ from an account you admitted. One per environment. You send nothing. |
 | Origin code | On an RFQ sent from a browser on the code's registered origin, by any account no partner admitted |
 
-No signature is needed: you send `builder_code` on [Create RFQ](/hyperliquid/api-reference/rfqs/create-rfq), or
-`builderCode` to `openPosition`.
-
-## How a code counts
-
-A code counts in one of two ways.
-
-1. **The account is yours.** An account you [admitted](/hyperliquid/build/partner-frontend#onboard-a-user)
-   records your account code on every RFQ, whatever credential it uses: a wallet session on your page, or an API
-   key it issued. To record a different code of yours, send it as `builder_code`. It must be one of your own.
-2. **The request comes from your registered origin.** Any other account, such as a Totalis app user who signs in on
-   your page with an exported wallet key, records your origin code when its browser sends it from that code's
-   registered origin. A wallet session carries the page's `Origin` on every request.
-
-An API key or server request carries no `Origin`, so an account you did not admit cannot claim a code that way.
-
-| The account | `builder_code` you send | Recorded |
-| --- | --- | --- |
-| Admitted by you | None | Your account code |
-| Admitted by you | One of your active codes for this environment | That code |
-| Admitted by you | Another partner's code, or a revoked one | Refused |
-| Admitted by another partner | Any of yours | Refused. The account is theirs. |
-| Admitted by no partner | None | Nothing |
-| Admitted by no partner | Your origin code, from a browser on its registered origin | That code |
-| Admitted by no partner | Your origin code, from another origin, or from an API key or server | Refused |
-
-A refused code is `400 INVALID_REQUEST` with a field violation on `/builder_code`, and no RFQ is created. A code is
-recorded once, when the RFQ is created, and never changes. Cash-out RFQs take no builder fields: a position keeps
-the attribution of the RFQ that opened it. New origins and codes take effect within 30 seconds.
+To send a code, pass `builder_code` on [Create RFQ](/hyperliquid/api-reference/rfqs/create-rfq), or `builderCode`
+to `openPosition`. No signature is needed.
 
 ```ts
 // Browser, on your registered origin
@@ -55,20 +30,36 @@ const opened = await totalis.openPosition({
 });
 ```
 
-`openPosition` sends the legs in increasing numeric `outcome_id` order, which the venue requires. A client that
-creates the RFQ itself must send them in that order too: `rfqLegsInOrder(legs)` from
+`openPosition` sends the legs in increasing numeric `outcome_id` order, which the venue requires ([Limits](/hyperliquid/limits-and-fees#limits)). A
+client that creates the RFQ itself must send them in that order too: `rfqLegsInOrder(legs)` from
 `@totalis/hip4-client/partner` gives it.
 
-### Revocation and existing RFQs
+## How a code counts
 
-Attribution is decided once, when the RFQ is created. Revoking or rotating a code afterwards never vetoes an RFQ
-already created: it stays open, its quotes can be accepted, and the
-position it opens keeps your code. Revocation refuses only new RFQs ([Rotation and revocation](#rotation-and-revocation)).
+| The account | `builder_code` you send | Recorded |
+| --- | --- | --- |
+| Admitted by you | None | Your account code |
+| Admitted by you | One of your active codes for this environment | That code |
+| Admitted by you | Another partner's code, or a revoked one | Refused |
+| Admitted by another partner | Any of yours | Refused. The account is theirs. |
+| Admitted by no partner | None | Nothing |
+| Admitted by no partner | Your origin code, from a browser on its registered origin | That code |
+| Admitted by no partner | Your origin code, from another origin, or from an API key or server | Refused |
+
+- An account you [admitted](/hyperliquid/build/partner-frontend#onboard-a-user) records your account code whatever
+  credential it uses: a wallet session on your page, or an API key it issued.
+- Any other account, such as a Totalis app user who signs in on your page with an exported wallet key, records your
+  origin code only when its browser sends it from that code's registered origin. A wallet session carries the
+  page's `Origin` on every request. An API key or server request carries none, so it cannot claim a code.
+- A refused code is `400 INVALID_REQUEST` with a field violation on `/builder_code`, and no RFQ is created.
+- A code is recorded once, when the RFQ is created, and never changes.
+- Cash-out RFQs take no builder fields: a position keeps the attribution of the RFQ that opened it.
+- New origins and codes take effect within 30 seconds.
 
 ## Reports and payouts
 
 Totalis pays you a share of the total fees on positions your codes opened, in USDC on HyperEVM, to the payout
-address you registered. Your share is agreed with Totalis and recorded as terms: each terms entry prices every fee
+address you registered. Your share is agreed with Totalis and recorded as terms. Each terms entry prices every fee
 from its UTC day until the next one.
 
 Read your report from your server with your server key. It holds the figures Totalis pays from.
@@ -99,9 +90,10 @@ const report = await partner.report({ from: "2026-10-01", to: "2026-11-01" });
 | Neither | The 30 days through today. |
 | Longest | 366 days. Ask a longer period in parts. |
 
-Amounts are atomic USDC decimal strings, 6 decimals: `"1500000"` is 1.50 USDC. A payout counts as paid in full
-from the moment Totalis queues it; if less lands on-chain, the rest returns to `owed`. Totalis decides when to pay,
-so `owed` is what you have earned and not yet been paid, not a schedule.
+- Amounts are atomic USDC decimal strings, 6 decimals: `"1500000"` is 1.50 USDC.
+- A payout counts as paid in full from the moment Totalis queues it. If less lands on-chain, the rest returns to
+  `owed`.
+- Totalis decides when to pay. `owed` is what you have earned and not yet been paid, not a schedule.
 
 | Response | When |
 | --- | --- |
@@ -111,11 +103,14 @@ so `owed` is what you have earned and not yet been paid, not a schedule.
 | `403 FORBIDDEN` | The request has an `Origin`, or a credential other than your server key. Read reports from your server. |
 | `429 RATE_LIMITED` | More than 60 reports a minute |
 
-A per-position list of fees, each with its transaction hash, is by email: ask
-[founders@totalis.trade](mailto:founders@totalis.trade). To change your payout address, email us from your registered
-contact.
+For a per-position list of fees, each with its transaction hash, email
+[founders@totalis.trade](mailto:founders@totalis.trade). To change your payout address, email us from your
+registered contact.
 
 ## Rotation and revocation
+
+Attribution is decided once, when the RFQ is created. Revoking or rotating a code never vetoes an RFQ already
+created: it stays open, its quotes can be accepted, and the position it opens keeps your code.
 
 | Change | Effect |
 | --- | --- |
@@ -123,5 +118,4 @@ contact.
 | A code is revoked | Refused on new RFQs. RFQs and positions already created keep it. |
 | Your partner credentials are suspended | Every code of yours is revoked. Totalis reissues them when you are reinstated. |
 
-To rotate or revoke a code, email
-[founders@totalis.trade](mailto:founders@totalis.trade).
+To rotate or revoke a code, email [founders@totalis.trade](mailto:founders@totalis.trade).

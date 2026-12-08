@@ -4,80 +4,71 @@ icon: 'key'
 description: 'Scoped API keys, the scopes each route needs, and the EIP-712 and EIP-3009 signatures that move funds.'
 ---
 
+A key authenticates the call. A signature moves funds: the vault contract moves them only with a signature from
+the funds' owner, or from a [vault agent](/hyperliquid/build/partner-frontend#vault-agents) the owner granted,
+sent in the request body.
+
 ```bash
 curl https://hip4-api.totalis.trade/v1/me \
   -H "Authorization: Bearer $TOTALIS_API_KEY"
 ```
 
-A key authenticates the call. The vault contract only moves funds with a signature from the funds' owner, or
-from a [vault agent](/hyperliquid/build/partner-frontend#vault-agents) the owner granted, sent in the request body. Market reads need no key and ignore one. Get deployment and the RFQ reads need no key
-either, but an invalid, expired or revoked key on them returns `401`.
+## Which credential you need
 
 | Credential | For | Issued by |
 | --- | --- | --- |
 | API key (`ttk_`) | A bot, script or maker acting for one account | The account's wallet: [Create, rotate, revoke](#create-rotate-revoke) |
 | Wallet session | A maker managing its maker and keys headless. A user signing in with their own wallet on a partner's site. | Totalis, when the account's wallet signs a Sign-In with Ethereum message: [Sign in](/hyperliquid/guides/market-making#set-up) for a maker, [Your users' own wallets](/hyperliquid/build/partner-frontend#sessions) for a partner's user (a new account needs the partner's admission first) |
 | Partner keys (`tpk_`, `tpb_`) | A partner's server and pages | Totalis, by email: [Build on Totalis](/hyperliquid/build/overview#get-access) |
+| None | Market reads, Get deployment and the RFQ reads | Market reads ignore a key. Get deployment and the RFQ reads return `401` for an invalid, expired or revoked key. |
 
 ## Keys
 
-This section and the next are about API keys (`ttk_`). There is one kind. Each key acts for one account, yours or a maker's, and holds only scopes
-that account can use.
+There is one kind of API key (`ttk_`). Each acts for one account, yours or a maker's, and holds only scopes that account can use.
 
 | Account | Approved by | Signs trades | Reads |
 | --- | --- | --- | --- |
 | Yours | Your account's wallet | Your account's wallet (`wallet` in [Get identity](/hyperliquid/api-reference/account/get-identity)) | `/v1/me/...` |
 | A maker (`maker_id`) | The maker wallet | The maker wallet (`signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)) | `/v1/me/positions`, `/v1/me/activity` and `/v1/me/operations` for the maker, plus the [maker routes](#maker-routes) |
 
+- Keys start with `ttk_v1_prd_`.
 - The key alone selects the account, chain and vault. No header or parameter does.
 - A key for a maker naming another `maker_id` gets `404`.
-- Keys start with `ttk_v1_prd_`.
-
-### Maker routes
-
-A maker key calls these, each with the scope in [Scopes](#scopes):
-
-| Route | Scope |
-| --- | --- |
-| [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital), [Get maker withdrawal](/hyperliquid/api-reference/makers/get-maker-withdrawal), [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction), [List quote history](/hyperliquid/api-reference/makers/list-quote-history) | `vault:read` |
-| [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) | `quote:read` |
-| [Create quote](/hyperliquid/api-reference/quotes/create-quote), [Cancel quote](/hyperliquid/api-reference/quotes/cancel-quote), [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote), [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes) | `quote:write` |
-| [Create collateral reduction](/hyperliquid/api-reference/makers/create-collateral-reduction) | `vault:write` |
-| [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction) | `operations:submit` |
-
-A maker key reads `/v1/me/positions`, `/v1/me/activity`, `/v1/me/operations` and its capital only if it holds
-`vault:read`. Totalis grants nothing else.
-
-The maker's position, exposure, performance and activity pages in the app read `/v1/makers/{maker_id}/...`
-routes that only the app's session can call. A maker key gets `403` on them.
 
 ## Create, rotate, revoke
 
-The account's wallet approves every API key.
-
-| Keys for | Managed |
-| --- | --- |
-| Your account, created in the Totalis app | In the app, or headless like a maker's |
-| A maker | Headless only, with the SDK or the API: [Manage keys](/hyperliquid/guides/market-making#manage-keys). Creating and rotating need only the maker wallet's signature; listing and revoking need a wallet session. The app lists them read-only. |
-| An account whose own wallet signs in on a partner's site | From its wallet session with the SDK's `totalis.issueApiKey` and `rotateApiKey` ([SDK](/hyperliquid/sdk/wallets#issue-a-key-from-a-session)), or in the partner's own UI |
-
-In the [Totalis app](https://app.totalis.trade/account/api-keys), under Account, then API keys:
+The account's wallet approves every API key. In the [Totalis app](https://app.totalis.trade/account/api-keys),
+under Account, then API keys:
 
 1. Enter a name, the [scopes](#scopes) and an expiry: 1, 7, 30 or 90 days, or Forever. Only your
    account's scopes are offered.
 2. Your wallet approves with a Sign-In with Ethereum message.
 3. Copy the key. It is shown once.
 
-Rotating takes the same approval and keeps the name and scopes. The old key can overlap for none, one
-hour or 24 hours. Revoking needs no signature and takes effect at once. If a create or rotate retry
-returns `SECRET_UNAVAILABLE`, the secret was issued and cannot be shown again: revoke that key and create another. An API key cannot create, rotate or revoke
-keys.
+- Rotating takes the same approval and keeps the name and scopes. The old key can overlap for none, one hour or 24 hours.
+- Revoking needs no signature and takes effect at once.
+- A create or rotate retry that returns `SECRET_UNAVAILABLE` issued a secret that cannot be shown again. Revoke
+  that key and create another.
+- An API key cannot create, rotate or revoke keys.
 
-Outside the app, the approval is three calls: a key approval challenge, the wallet's `personal_sign` of its
-Sign-In with Ethereum message, then the create or rotate call with that proof. They need a wallet session or an
-app session from an allowed origin, never an API key. A maker's key needs no session: its wallet's proof alone
-authorizes it, sent with the `Origin` header. Through the API, `expires_in_days` is 1 to 90, or 0 for no
-expiry (30 when omitted), and `overlap_seconds` is 0 to 86400 (3600 when omitted).
+| Keys for | Managed |
+| --- | --- |
+| Your account, created in the Totalis app | In the app, or headless like a maker's |
+| A maker | Headless only, with the SDK or the API: [Manage keys](/hyperliquid/guides/market-making#manage-keys). Creating and rotating need only the maker wallet's signature. Listing and revoking need a wallet session. The app lists them read-only. |
+| An account whose own wallet signs in on a partner's site | From its wallet session with the SDK's `totalis.issueApiKey` and `rotateApiKey` ([SDK](/hyperliquid/sdk/wallets#issue-a-key-from-a-session)), or in the partner's own UI |
+
+### Through the API
+
+The approval is three calls:
+
+1. Request a key approval challenge.
+2. The wallet signs its Sign-In with Ethereum message with `personal_sign`.
+3. Send the create or rotate call with that proof.
+
+These calls need a wallet session or an app session from an allowed origin, never an API key. A maker's key needs
+no session: its wallet's proof, sent with the `Origin` header, authorizes it. `expires_in_days` takes 0 for no
+expiry (range and default on [Limits](/hyperliquid/limits-and-fees)). `overlap_seconds` is 0 to 86400 (3600 when
+omitted).
 
 | Step | Your account | A maker |
 | --- | --- | --- |
@@ -87,6 +78,14 @@ expiry (30 when omitted), and `overlap_seconds` is 0 to 86400 (3600 when omitted
 | Scopes you can issue | [List API key scopes](/hyperliquid/api-reference/api-keys/list-api-key-scopes) | [List maker API key scopes](/hyperliquid/api-reference/api-keys/list-maker-api-key-scopes) |
 
 ## Scopes
+
+Issue a key with a `preset` or a `scopes` list, not both:
+
+| Integration | Account | Issue with | Scopes |
+| --- | --- | --- | --- |
+| Taker | Yours | `preset: "TAKER"` | `identity:read`, `account:read`, `account:stream`, `replay:read`, `rfq:write`, `quote:read`, `quote:accept`, `position:cashout`, `sponsorship:use`, `funding:deposit`, `funding:withdraw` |
+| Maker | The maker | `preset: "MAKER"` | `rfq:read`, `quote:read`, `quote:write`, `replay:read`, `vault:read` |
+| Maker collateral | The maker | `scopes`, listed | `vault:read`, `vault:write`, `operations:submit` |
 
 | Scope | Account | Grants |
 | --- | --- | --- |
@@ -107,34 +106,47 @@ expiry (30 when omitted), and `overlap_seconds` is 0 to 86400 (3600 when omitted
 | `vault:write` | Maker | Request a collateral reduction |
 | `operations:submit` | Maker | Submit a self-funded transaction |
 
-| Integration | Account | Issue with | Scopes |
-| --- | --- | --- | --- |
-| Taker | Yours | `preset: "TAKER"` | `identity:read`, `account:read`, `account:stream`, `replay:read`, `rfq:write`, `quote:read`, `quote:accept`, `position:cashout`, `sponsorship:use`, `funding:deposit`, `funding:withdraw` |
-| Maker | The maker | `preset: "MAKER"` | `rfq:read`, `quote:read`, `quote:write`, `replay:read`, `vault:read` |
-| Maker collateral | The maker | `scopes`, listed | `vault:read`, `vault:write`, `operations:submit` |
+- The venue expands a preset to its scopes. The SDK checks the challenge grants exactly those before the wallet
+  signs (`TAKER_SCOPES`, `QUOTING_BOT_SCOPES` and `COLLATERAL_SCOPES` in the SDK).
+- A refused request is `400 INVALID_REQUEST`. `field_violations` names the entry, `/preset` or `/scopes/<i>`
+  (under `/request` for a challenge), with the reason in the message.
+- Any active maker can issue both maker sets from its wallet session ([Manage keys](/hyperliquid/guides/market-making#manage-keys)).
 
-Issue a key with a `preset` or a `scopes` list, not both. The venue expands a preset to its scopes, and the SDK
-checks the challenge grants exactly those before the wallet signs (`TAKER_SCOPES`, `QUOTING_BOT_SCOPES` and
-`COLLATERAL_SCOPES` in the SDK). A refused request is `400 INVALID_REQUEST`, and `field_violations` names the entry,
-`/preset` or `/scopes/<i>` (under `/request` for a challenge), with the reason in the message. Any active maker can
-issue both maker sets from its wallet session ([Manage keys](/hyperliquid/guides/market-making#manage-keys)).
+### Maker routes
+
+| Route | Scope |
+| --- | --- |
+| [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital), [Get maker withdrawal](/hyperliquid/api-reference/makers/get-maker-withdrawal), [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction), [List quote history](/hyperliquid/api-reference/makers/list-quote-history) | `vault:read` |
+| [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) | `quote:read` |
+| [Create quote](/hyperliquid/api-reference/quotes/create-quote), [Cancel quote](/hyperliquid/api-reference/quotes/cancel-quote), [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote), [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes) | `quote:write` |
+| [Create collateral reduction](/hyperliquid/api-reference/makers/create-collateral-reduction) | `vault:write` |
+| [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction) | `operations:submit` |
+
+- A maker key reads `/v1/me/positions`, `/v1/me/activity`, `/v1/me/operations` and its capital only with
+  `vault:read`. Totalis grants nothing else.
+- The app's maker position, exposure, performance and activity pages read `/v1/makers/{maker_id}/...` routes that
+  only the app's session can call. A maker key gets `403` on them.
 
 ## Wallet key
 
-If your account signs in with its own wallet, you already hold that wallet's private key. For an account created in the Totalis app, the wallet
-is embedded in the app. To sign from code, export its key once in a browser: Account, then Private key, then
-**Export private key**. A maker needs it for everything after signup. Check its address equals `wallet` in `GET /v1/me`, or for a maker, `signer` in
-[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). A maker key cannot call `GET /v1/me`.
+| Account | Where the wallet key is |
+| --- | --- |
+| Signs in with its own wallet | You already hold that wallet's private key. |
+| Created in the Totalis app | The wallet is embedded in the app. Export its key once in a browser: Account, then Private key, then **Export private key**. |
+
+A maker needs the key for everything after signup. Check the key's address equals `wallet` in `GET /v1/me`, or for
+a maker, `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). A maker key cannot
+call `GET /v1/me`.
 
 <Warning>
 The exported key also signs withdrawals. Anyone who has it can withdraw everything the account holds.
 Keep only the balance your bot needs.
 </Warning>
 
-A maker is one wallet too. Its bot signs confirmations with that wallet's key, the same key that funds
-and withdraws the maker. Anyone who has it controls the maker, so keep only the collateral your bot needs.
-A maker cannot move to another wallet: see [Your maker wallet](/hyperliquid/guides/market-making#your-maker-wallet)
-and [Move maker funds](/hyperliquid/guides/collateral#move-maker-funds).
+A maker is one wallet too: the key that signs its bot's confirmations also funds and withdraws the maker. Anyone
+who has it controls the maker, so keep only the collateral your bot needs. A maker cannot move to another
+wallet: see [Your maker wallet](/hyperliquid/guides/market-making#your-maker-wallet) and
+[Move maker funds](/hyperliquid/guides/collateral#move-maker-funds).
 
 ## Who signs what
 
@@ -145,22 +157,22 @@ and [Move maker funds](/hyperliquid/guides/collateral#move-maker-funds).
 | Confirm an entry quote | The maker wallet | `Quote` | `maker_signature` |
 | Confirm a cash-out quote | The maker wallet that backs the position | `SellBack` | `maker_signature` |
 | Set your wallet's approval for entries | Your wallet | USDC `Permit` | `POST /v1/me/wallet-approval` `signature`. An entry then draws any shortfall from it, with nothing added to the accept. |
-| Bridge USDC from HyperCore into an entry | Your wallet | `HyperliquidTransaction:SendAsset` | None. Sent to Hyperliquid once the accept answers `ACCEPTED`, within 4 seconds of sending the accept. |
+| Bridge USDC from HyperCore into an entry | Your wallet | `HyperliquidTransaction:SendAsset` | None. Sent to Hyperliquid once the accept answers `ACCEPTED`, within the bridge window on [Limits](/hyperliquid/limits-and-fees#limits). |
 | Deposit | Your wallet | USDC `ReceiveWithAuthorization` | [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) `authorization_signature` |
 | Withdraw: vault shortfall | Your wallet, or its vault agent | `Exit` | `vault_withdrawal.signature` |
 | Withdraw: payout | Your wallet | USDC `TransferWithAuthorization` | `payout_authorization.authorization_signature` |
 | Exit to HyperCore | Your wallet, or its vault agent | `Exit` | [Create HyperCore exit](/hyperliquid/api-reference/core-exits/create-hypercore-exit) `signature` |
 | Grant or revoke a vault agent | Your wallet | `AgentGrant` | `POST /v1/me/vault-agents` body (wallet session only) |
 
-A vault agent signs only the rows that name it, and an agent's `Exit` only pays the account's own wallet or its
-HyperCore spot balance ([Vault agents](/hyperliquid/build/partner-frontend#vault-agents)).
-
-Settling and claiming need no signature. Send signatures as lowercase hex with `v` of 27 or 28. EOA and
-ERC-1271 signatures are accepted from your wallet. A vault agent signs as an EOA.
+- Settling and claiming need no signature.
+- Send signatures as lowercase hex with `v` of 27 or 28.
+- Your wallet can sign as an EOA or with ERC-1271. A vault agent signs as an EOA.
+- A vault agent signs only the rows that name it. An agent's `Exit` only pays the account's own wallet or its
+  HyperCore spot balance ([Vault agents](/hyperliquid/build/partner-frontend#vault-agents)).
 
 ## Domain
 
-Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) before you sign; re-read the
+Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) before you sign. Re-read the
 fees before each quote.
 
 ```json
@@ -198,7 +210,7 @@ HyperliquidTransaction:SendAsset(string hyperliquidChain,string destination,stri
 
 ## API names and signed names
 
-Signed field names differ from the API's. This is the only place they do.
+Signed field names differ from the API's here, and nowhere else.
 
 | API | Signed |
 | --- | --- |

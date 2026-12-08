@@ -1,78 +1,10 @@
 ---
 title: 'Errors & pagination'
 icon: 'triangle-exclamation'
-description: 'Request conventions, idempotency, pagination, and every error code of the Hyperliquid API, with which errors to retry.'
+description: 'Every error code of the Hyperliquid API and what to do about it, plus request encoding, idempotency and pagination.'
 ---
 
-## Requests
-
-| Kind | Encoding | Example |
-| --- | --- | --- |
-| Amount | String, USDC atomic units (6 decimals). Never a JSON number. | `"12500000"` is 12.5 USDC |
-| Large number | Decimal string: outcome, chain, block, stream cursor sequence | `"1209"` |
-| Leg | `outcome_id` and `side` | `{ "outcome_id": "1209", "side": "YES" }` |
-| Address | Lowercase `0x` hex. Input may be checksummed. | `"0xf1461f93a1c20dea830153cb66222e98c87e8402"` |
-| `quote_id`, `position_id`, hash, signature | Lowercase `0x` hex. Opaque. | `"0x5e5e...5e5e"` |
-| `rfq_id`, `acceptance_id`, `withdrawal_id` | UUIDv7 | `"01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a"` |
-| Timestamp | RFC 3339 UTC. Signed terms use unix seconds. | `"2026-09-26T20:00:50Z"` |
-| Enum | Upper snake case. Ignore unknown values on reads. | `"ACCEPTED"` |
-
-An omitted optional field and `null` are not interchangeable unless the field says so.
-
-### Idempotency
-
-A command `POST` sends an `Idempotency-Key`: a lowercase UUIDv7, new for every command. The table below lists
-routes with their own rules.
-
-```http
-POST /v1/rfqs HTTP/1.1
-Authorization: Bearer ttk_v1_prd_...
-Idempotency-Key: 01a0df4e-5dc8-71f2-a3d4-c5b6a7988771
-Content-Type: application/json
-
-{ "stake": "25000000", "legs": [{ "outcome_id": "1209", "side": "YES" }] }
-```
-
-| You send | You get |
-| --- | --- |
-| Same key, same body | The original response, with `Idempotency-Replayed: true` |
-| Same key, different body | `409 IDEMPOTENCY_KEY_REUSED` |
-
-| Route | Key |
-| --- | --- |
-| [Accept quote](/hyperliquid/api-reference/quotes/accept-quote) | Required. It becomes the `acceptance_id`, unique across all your quotes. |
-| [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) | None. Sending one returns `INVALID_IDEMPOTENCY_KEY`. The quote is the key: resend the same body to retry, and a repeat returns the stored answer with `Idempotency-Replayed: true`. |
-| [Create quote](/hyperliquid/api-reference/quotes/create-quote) | Required. An exact retry returns the original `quote_id`. `409 STATE_CONFLICT`: an acceptance of your quote on the RFQ awaits your answer, this `quote_id` was already signed, or the taker cannot trade. |
-| [Cancel quote](/hyperliquid/api-reference/quotes/cancel-quote) | None. Safe to repeat: it returns the quote's status. On a quote you already confirmed it returns `409` with `{ "status": "ACCEPTED" }`, not an error body. `409 STATE_CONFLICT`: an acceptance of your quote awaits your answer. |
-| [Admit own maker](/hyperliquid/api-reference/makers/admit-own-maker) | None. A repeat returns the current ownership unchanged. |
-| [Create withdrawal](/hyperliquid/api-reference/withdrawals/create-withdrawal) | Required. A resend with the same key and body returns the withdrawal as it is now, still `202`, however long ago it was signed. |
-
-## Pagination
-
-```bash
-curl "https://hip4-api.totalis.trade/v1/markets?limit=50&cursor=eyJnIjo2NDM3LCJhIjoxMjExLCJrIjoibWFya2V0In0"
-```
-
-```json
-{ "items": [], "next_cursor": "eyJnIjo2NDM3LCJhIjoxMjYwLCJrIjoibWFya2V0In0", "has_more": true }
-```
-
-| Field | Rule |
-| --- | --- |
-| `limit` | 1 to 200, default 50. |
-| `cursor` | Omit for the first page, then send `next_cursor` unchanged. Never parse it. |
-| `next_cursor` | `null` exactly when `has_more` is `false`. |
-| `has_more` | Keep paging until `false`. A page may hold fewer than `limit` items, even none. |
-
-A few lists name their rows after the resource instead of `items`:
-
-| Route | Rows in |
-| --- | --- |
-| [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) | `rfqs` |
-| [List quotes](/hyperliquid/api-reference/quotes/list-quotes) | `quotes`, with no cursor |
-| [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) | `acceptances` |
-| [List operations](/hyperliquid/api-reference/account/list-operations) | `operations` |
-| [List HyperCore exits](/hyperliquid/api-reference/core-exits/list-hypercore-exits) | `exits`, with no cursor |
+An error body carries a `code` and a `retry`. Branch on `code`, and follow `retry`.
 
 ## Errors
 
@@ -96,10 +28,12 @@ A few lists name their rows after the resource instead of `items`:
 | `request_id` | This request's ID, also in `X-Request-ID`. |
 | `field_violations` | JSON pointers to invalid inputs, each with `REQUIRED`, `INVALID` or `UNEXPECTED`. |
 
+### What to do
+
 | `retry` | Do |
 | --- | --- |
-| `NEVER` | Stop. |
-| `BACKOFF` | Resend the same request, same `Idempotency-Key` (if the route takes one), after `Retry-After`. |
+| `NEVER` | Stop. Resending the same request fails the same way. |
+| `BACKOFF` | Resend the same request, same `Idempotency-Key` (if the route takes one), after `Retry-After` ([Back off](/hyperliquid/limits-and-fees#back-off)). |
 | `REFRESH` | Re-read the state, then send a new request with a new key. |
 
 | HTTP | Meaning |
@@ -115,9 +49,9 @@ A few lists name their rows after the resource instead of `items`:
 
 ### Acceptance outcomes
 
-An accept that the maker turns down is not an error. [Accept quote](/hyperliquid/api-reference/quotes/accept-quote)
-answers `200` with a `status`, and the SDK returns the same `status` from `openPosition` and `sendAcceptance`.
-None of these have an error body or a `retry` field. The maker's confirm deadline is on
+A maker turning down an accept is not an error. [Accept quote](/hyperliquid/api-reference/quotes/accept-quote)
+answers `200` with a `status`. The SDK returns the same `status` from `openPosition` and `sendAcceptance`. None
+of these have an error body or a `retry` field. The maker's confirm deadline is on
 [Limits and fees](/hyperliquid/limits-and-fees).
 
 | `status` | Who decided | What happened | Do |
@@ -126,24 +60,24 @@ None of these have an error body or a `retry` field. The maker's confirm deadlin
 | `DECLINED` | The maker | It turned the quote down at its confirm, after rechecking its price and risk. Nothing traded. | Accept another listed quote on the same RFQ at once. Don't back off. |
 | `TIMED_OUT` | The maker | It did not answer by its confirm deadline. Nothing traded, and its other quotes were withdrawn. | Accept another maker's listed quote at once. |
 | `CANCELLED` | The venue | The quote or its RFQ went away before the maker answered. Nothing traded. | Accept another listed quote, or create a new RFQ if this one closed. |
-| `NOT_ADMITTED` | The SDK | Returned by the SDK only, never by the API. The accept was not admitted, so nothing traded. | Depends on the case, below. |
-| `FILLED`, `FAILED` | The chain | Only when the acceptance is read after its trade ended: it committed, or it reverted or expired unexecuted. `reason` says why when it is known; the acceptance's operation has the final state. | `FAILED`: create a new RFQ. |
+| `NOT_ADMITTED` | The SDK | Returned by the SDK only, never by the API. The accept was not admitted, so nothing traded. | See the next table. |
+| `FILLED`, `FAILED` | The chain | Only when you read the acceptance after its trade ended: it committed, or it reverted or expired unexecuted. `reason` says why when known. The acceptance's operation has the final state. | `FAILED`: create a new RFQ. |
 
 The RFQ stays open after `DECLINED` and `TIMED_OUT`, so take the next quote on it. A new RFQ starts collecting
 quotes again from nothing.
 
-The SDK answers `NOT_ADMITTED` in two cases:
-
-| When | What the SDK did | Do |
+| SDK `NOT_ADMITTED` when | What the SDK did | Do |
 | --- | --- | --- |
 | The accept's response was lost, and a read found no acceptance | Cancelled the RFQ so no late accept could still arrive, then read once more | Create a new RFQ. |
 | `recoverAcceptance` reads a record marked `refused` | Nothing. The venue had already refused that accept with `QUOTE_REPLACED` or `QUOTE_EXPIRED` ([Resume and retry](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)). | Accept another listed quote on the same RFQ while it is open, or create a new RFQ. |
 
-`openPosition` takes the next quote by itself after `DECLINED`, `TIMED_OUT`, `QUOTE_REPLACED` and `QUOTE_EXPIRED`.
-Pass `minNetPayout`, the `netPayout` of the quote you showed, so every quote it takes pays at least that after
-the profit fee ([Open a position](/hyperliquid/sdk/trading#open-a-position)). When no such quote comes in time, or
-it has sent `maxAttempts` accepts, it returns the last `DECLINED` or `TIMED_OUT`, or throws the last
-`QUOTE_REPLACED` or `QUOTE_EXPIRED` as an `ApiError`.
+`openPosition` retries on its own:
+
+- It takes the next quote by itself after `DECLINED`, `TIMED_OUT`, `QUOTE_REPLACED` and `QUOTE_EXPIRED`.
+- Pass `minNetPayout`, the `netPayout` of the quote you showed. Every quote it takes then pays at least that
+  after the profit fee ([Open a position](/hyperliquid/sdk/trading#open-a-position)).
+- When no such quote comes in time, or it has sent `maxAttempts` accepts, it returns the last `DECLINED` or
+  `TIMED_OUT`, or throws the last `QUOTE_REPLACED` or `QUOTE_EXPIRED` as an `ApiError`.
 
 ### Codes
 
@@ -222,3 +156,73 @@ closes use the same codes.
 | `SNAPSHOT_TOO_LARGE` | - | 1013 | `BACKOFF` | The snapshot exceeds the frame ceiling. |
 
 {/* error-registry:end */}
+
+## Requests
+
+| Kind | Encoding | Example |
+| --- | --- | --- |
+| Amount | String, USDC atomic units (6 decimals). Never a JSON number. | `"12500000"` is 12.5 USDC |
+| Large number | Decimal string: outcome, chain, block, stream cursor sequence | `"1209"` |
+| Leg | `outcome_id` and `side` | `{ "outcome_id": "1209", "side": "YES" }` |
+| Address | Lowercase `0x` hex. Input may be checksummed. | `"0xf1461f93a1c20dea830153cb66222e98c87e8402"` |
+| `quote_id`, `position_id`, hash, signature | Lowercase `0x` hex. Opaque. | `"0x5e5e...5e5e"` |
+| `rfq_id`, `acceptance_id`, `withdrawal_id` | UUIDv7 | `"01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a"` |
+| Timestamp | RFC 3339 UTC. Signed terms use unix seconds. | `"2026-09-26T20:00:50Z"` |
+| Enum | Upper snake case. Ignore unknown values on reads. | `"ACCEPTED"` |
+
+An omitted optional field and `null` are not interchangeable unless the field says so.
+
+### Idempotency
+
+Send an `Idempotency-Key` on every command `POST`: a lowercase UUIDv7, new for every command. Some routes have
+their own rules (second table).
+
+```http
+POST /v1/rfqs HTTP/1.1
+Authorization: Bearer ttk_v1_prd_...
+Idempotency-Key: 01a0df4e-5dc8-71f2-a3d4-c5b6a7988771
+Content-Type: application/json
+
+{ "stake": "25000000", "legs": [{ "outcome_id": "1209", "side": "YES" }] }
+```
+
+| You send | You get |
+| --- | --- |
+| Same key, same body | The original response, with `Idempotency-Replayed: true` |
+| Same key, different body | `409 IDEMPOTENCY_KEY_REUSED` |
+
+| Route | Key |
+| --- | --- |
+| [Accept quote](/hyperliquid/api-reference/quotes/accept-quote) | Required. It becomes the `acceptance_id`, unique across all your quotes. |
+| [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) | None. Sending one returns `INVALID_IDEMPOTENCY_KEY`. The quote is the key: resend the same body to retry, and a repeat returns the stored answer with `Idempotency-Replayed: true`. |
+| [Create quote](/hyperliquid/api-reference/quotes/create-quote) | Required. An exact retry returns the original `quote_id`. `409 STATE_CONFLICT`: an acceptance of your quote on the RFQ awaits your answer, this `quote_id` was already signed, or the taker cannot trade. |
+| [Cancel quote](/hyperliquid/api-reference/quotes/cancel-quote) | None. Safe to repeat: it returns the quote's status. On a quote you already confirmed it returns `409` with `{ "status": "ACCEPTED" }`, not an error body. `409 STATE_CONFLICT`: an acceptance of your quote awaits your answer. |
+| [Admit own maker](/hyperliquid/api-reference/makers/admit-own-maker) | None. A repeat returns the current ownership unchanged. |
+| [Create withdrawal](/hyperliquid/api-reference/withdrawals/create-withdrawal) | Required. A resend with the same key and body returns the withdrawal as it is now, still `202`, however long ago it was signed. |
+
+## Pagination
+
+```bash
+curl "https://hip4-api.totalis.trade/v1/markets?limit=50&cursor=eyJnIjo2NDM3LCJhIjoxMjExLCJrIjoibWFya2V0In0"
+```
+
+```json
+{ "items": [], "next_cursor": "eyJnIjo2NDM3LCJhIjoxMjYwLCJrIjoibWFya2V0In0", "has_more": true }
+```
+
+| Field | Rule |
+| --- | --- |
+| `limit` | 1 to 200, default 50. |
+| `cursor` | Omit for the first page, then send `next_cursor` unchanged. Never parse it. |
+| `next_cursor` | `null` exactly when `has_more` is `false`. |
+| `has_more` | Keep paging until `false`. A page may hold fewer than `limit` items, even none. |
+
+These lists name their rows after the resource instead of `items`:
+
+| Route | Rows in |
+| --- | --- |
+| [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) | `rfqs` |
+| [List quotes](/hyperliquid/api-reference/quotes/list-quotes) | `quotes`, with no cursor |
+| [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) | `acceptances` |
+| [List operations](/hyperliquid/api-reference/account/list-operations) | `operations` |
+| [List HyperCore exits](/hyperliquid/api-reference/core-exits/list-hypercore-exits) | `exits`, with no cursor |

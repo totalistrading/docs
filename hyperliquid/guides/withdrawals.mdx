@@ -4,7 +4,8 @@ icon: 'arrow-up-from-bracket'
 description: 'Send your Totalis USDC to any HyperEVM address in one signed request. Totalis pays the gas.'
 ---
 
-Needs `funding:withdraw` and `sponsorship:use`.
+You send USDC from your Totalis balance to any HyperEVM address in one signed request. The key needs
+`funding:withdraw` and `sponsorship:use`.
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/me/withdrawals \
@@ -43,12 +44,11 @@ The payout always leaves from your wallet.
 | `vault_withdrawal` | Your wallet holds less than `amount`. Moves exactly the shortfall from the vault to your wallet. | `Exit`, with your wallet as `account` and `to` |
 | `payout_authorization` | Always. Pays `amount` from your wallet to `destination`. | USDC `TransferWithAuthorization` |
 
-The shortfall is `max(0, amount - max(0, WALLET_USDC - pending.wallet_reserved))`, from
-[Get balances](/hyperliquid/api-reference/account/get-balances). Reserved wallet USDC is already spoken
-for, so it raises the shortfall: a 10 USDC withdrawal from a wallet holding 5 USDC with 3 reserved needs
-an `Exit` of 8 USDC. The payout nonce
-derives from the `Idempotency-Key` ([USDC nonces](/hyperliquid/authentication#usdc-nonces)), so choose the
-key before you sign.
+- The shortfall is `max(0, amount - max(0, WALLET_USDC - pending.wallet_reserved))`, from
+  [Get balances](/hyperliquid/api-reference/account/get-balances). Reserved wallet USDC is already spoken for, so it
+  raises the shortfall: a 10 USDC withdrawal from a wallet holding 5 USDC with 3 reserved needs an `Exit` of 8 USDC.
+- The payout nonce derives from the `Idempotency-Key` ([USDC nonces](/hyperliquid/authentication#usdc-nonces)), so
+  choose the key before you sign.
 
 ## Statuses
 
@@ -62,8 +62,7 @@ key before you sign.
 | `PAYOUT_COMMITTED` | Done. `payout_transaction_hash` is set. |
 | `FAILED` | Nothing left your Totalis balance. USDC already moved from the vault stays in your wallet. |
 
-An account that signs in with its own wallet withdraws at least 1 USDC each time. Withdrawals and exits to HyperCore share a limit of 10 an hour per
-account ([Limits](/hyperliquid/limits-and-fees)).
-
-A resend with the same key and body returns the same withdrawal. A `409 STATE_CONFLICT` means your
-balance changed: re-read it and sign again under a new key.
+- A resend with the same key and body returns the same withdrawal.
+- A `409 STATE_CONFLICT` means your balance changed. Re-read it and sign again under a new key.
+- An account that signs in with its own wallet withdraws at least 1 USDC each time. Its withdrawals and exits to
+  HyperCore share a limit of 10 an hour ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)).
