@@ -62,7 +62,7 @@ itself.
 ## Starter bot
 
 The bot quotes every entry RFQ from the best asks on Hyperliquid, sized to your capital, and declines an accept
-when a fresh price no longer supports it. It passes on every cash-out.
+when a fresh price or your capital no longer supports it. It passes on every cash-out.
 
 It prices legs as if they were independent. It passes on two legs of one question, but not on two questions
 about one game, such as a team's win and the game's total. Price those together, or pass on them, before you raise
@@ -82,7 +82,9 @@ import { privateKeyToAccount } from "viem/accounts";
 const EDGE = 0.05; // quote 5% below fair: payout = net_stake / P(all legs win) * (1 - EDGE)
 const MAX_SPREAD = 0.05; // skip a leg whose best ask - best bid is wider than 5 cents
 const MAX_NET_STAKE = 100_000_000n; // skip RFQs above 100 USDC of net stake
-const BOOK_TTL_MS = 1_000; // reuse a Hyperliquid book read for 1 second
+const BOOK_TTL_MS = 1_000; // reuse a Hyperliquid book read for 1 second when quoting
+const LAST_LOOK_TTL_MS = 250; // at most this old when re-pricing an accept
+const MAX_MULTIPLIER = 1_000n; // the maximum payout multiplier on Limits and fees
 
 const maker = createMaker({
   environment: "production",
@@ -99,10 +101,10 @@ type Leg = { readonly outcome_id: string; readonly side: "YES" | "NO" };
 const coinOf = (leg: Leg) => `#${10 * Number(leg.outcome_id) + (leg.side === "YES" ? 0 : 1)}`;
 const books = new Map<string, { at: number; ask: number; spread: number }>();
 
-async function bestAsk(leg: Leg): Promise<number | undefined> {
+async function bestAsk(leg: Leg, maxAgeMs: number): Promise<number | undefined> {
   const coin = coinOf(leg);
   let book = books.get(coin);
-  if (book === undefined || Date.now() - book.at > BOOK_TTL_MS) {
+  if (book === undefined || Date.now() - book.at > maxAgeMs) {
     const response = await fetch("https://api.hyperliquid.xyz/info", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -135,18 +137,17 @@ function independent(legs: readonly Leg[]): boolean {
 }
 
 // The payout to quote, or undefined to pass. The ask is what it costs to buy each leg on Hyperliquid.
-async function price(legs: readonly Leg[], netStake: bigint): Promise<bigint | undefined> {
+async function price(legs: readonly Leg[], netStake: bigint, maxAgeMs = BOOK_TTL_MS): Promise<bigint | undefined> {
   if (!independent(legs)) return undefined;
-  let fair = 1;
-  for (const leg of legs) {
-    const ask = await bestAsk(leg);
-    if (ask === undefined) return undefined;
-    fair *= ask;
-  }
-  return BigInt(Math.floor((Number(netStake) / fair) * (1 - EDGE)));
+  const asks = await Promise.all(legs.map((leg) => bestAsk(leg, maxAgeMs))); // in parallel
+  if (asks.some((ask) => ask === undefined)) return undefined;
+  const fair = asks.reduce((product: number, ask) => product * ask!, 1);
+  const payout = BigInt(Math.floor((Number(netStake) / fair) * (1 - EDGE)));
+  return payout <= netStake * MAX_MULTIPLIER ? payout : undefined;
 }
 
 // MAKER_QUOTE in your capital is the most a new quote may promise (payout - net stake).
+// Quotes reserve nothing, so every quote is sized against all of it. Confirms take from it.
 let quotable = 0n;
 async function refreshCapital() {
   const { data } = await maker.client.GET("/v1/makers/{maker_id}/capital", {
@@ -167,14 +168,18 @@ async function quoteEntry(rfq: EntryRfq) {
   await maker.quote(rfq, { payout });
 }
 
-// At accept time: confirm only if a fresh price would still quote at least this payout.
+// At accept time: confirm only if your capital still covers it and a fresh price would
+// still quote at least this payout. Answer well inside the confirm deadline.
 async function stillGood(acceptance: MakerAcceptance): Promise<boolean> {
   if (acceptance.kind !== "ENTRY") return false; // this bot places no cash-out bids
   const { legs, stake, payout, taker_fee_bps } = acceptance.entry;
   const netStake = BigInt(stake) - (BigInt(stake) * BigInt(taker_fee_bps)) / 10_000n;
-  books.clear();
-  const fresh = await price(legs, netStake);
-  return fresh !== undefined && fresh >= BigInt(payout);
+  const risk = BigInt(payout) - netStake;
+  if (risk > quotable) return false;
+  const fresh = await price(legs, netStake, LAST_LOOK_TTL_MS);
+  if (fresh === undefined || fresh < BigInt(payout)) return false;
+  quotable -= risk; // until the next capital read counts this fill
+  return true;
 }
 
 await Promise.all([refreshCapital(), refreshMarkets()]);
@@ -186,10 +191,12 @@ maker.onRfq(
   (error) => console.error("rfq failed", error),
 );
 
-process.once("SIGINT", async () => {
+async function stop() {
   await maker.close(); // cancels your open quotes, then closes the stream
   process.exit(0);
-});
+}
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);
 ```
 
 | Setting | Does |
@@ -198,6 +205,8 @@ process.once("SIGINT", async () => {
 | `MAX_SPREAD` | Passes on a leg whose Hyperliquid book is wider, in price per share. |
 | `MAX_NET_STAKE` | Passes on larger RFQs. |
 | `BOOK_TTL_MS` | How long a book read is reused. Hyperliquid limits info requests per IP. |
+| `LAST_LOOK_TTL_MS` | How old a book may be when the bot re-prices an accept. It reads every leg at once, to answer well inside the [confirm deadline](/hyperliquid/limits-and-fees). |
+| `MAX_MULTIPLIER` | Passes on a payout above the maximum payout multiplier on [Limits and fees](/hyperliquid/limits-and-fees). Keep it equal to that page. |
 
 The starter bot reads books over HTTP. A bot that quotes many RFQs should hold Hyperliquid's WebSocket
 `l2Book` subscription for each coin instead, and price from the latest book
