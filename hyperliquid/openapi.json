@@ -3468,6 +3468,41 @@
               }
             }
           },
+          "422": {
+            "description": "`STAKE_BELOW_MINIMUM`: the RFQ's stake is below the vault's minimum, as for one opened before the minimum rose, so no quote can fill it; GET /v1/deployment's `min_entry_stake` is the minimum.\n\n- `STAKE_BELOW_MINIMUM` (retry `NEVER`): The entry stake is below `min_entry_stake` (GET /v1/deployment), the least stake whose net of the taker fee reaches the vault's minimum. Nothing was created, and no maker saw the RFQ; a quote on an RFQ opened before the minimum rose answers it too. Ask again at or above the minimum.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "STAKE_BELOW_MINIMUM"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "429": {
             "description": "- `RATE_LIMITED` (retry `BACKOFF`): The request quota for this credential or route is exhausted.",
             "headers": {
@@ -5327,6 +5362,41 @@
                               "enum": [
                                 "NEVER",
                                 "REFRESH"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`STAKE_BELOW_MINIMUM`: an entry `stake` below the vault's minimum, the least stake whose net of the taker fee reaches its `min_stake`, which no quote can fill: below GET /v1/deployment's `min_entry_stake`. `field_violations` names `/stake`, and no maker sees the RFQ.\n\n- `STAKE_BELOW_MINIMUM` (retry `NEVER`): The entry stake is below `min_entry_stake` (GET /v1/deployment), the least stake whose net of the taker fee reaches the vault's minimum. Nothing was created, and no maker saw the RFQ; a quote on an RFQ opened before the minimum rose answers it too. Ask again at or above the minimum.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "STAKE_BELOW_MINIMUM"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
                               ]
                             }
                           }
@@ -13622,6 +13692,7 @@
                   "audit_status": "PRE_AUDIT",
                   "fee_bps": 100,
                   "taker_fee_bps": 20,
+                  "min_entry_stake": "1002004",
                   "usdc": {
                     "address": "0xb88339cb7199b77e23db6e890353e22632ba630f",
                     "eip712_domain": {
@@ -27878,6 +27949,7 @@
           "audit_status",
           "fee_bps",
           "taker_fee_bps",
+          "min_entry_stake",
           "usdc"
         ],
         "properties": {
@@ -27918,6 +27990,17 @@
             "minimum": 0,
             "maximum": 10000,
             "description": "The vault's current entry fee in basis points, taken from the stake at accept. Every quote must carry exactly this taker_fee_bps to be accepted. Null until the venue has recorded the vault's settings."
+          },
+          "min_entry_stake": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CommonAmount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The least entry stake an RFQ may ask, in atomic USDC (6 decimals): the vault requires the stake less its taker_fee_bps to reach its minimum net stake. A smaller entry RFQ is refused with STAKE_BELOW_MINIMUM and no maker sees it. Null until the venue has recorded the vault's settings."
           },
           "usdc": {
             "type": "object",
