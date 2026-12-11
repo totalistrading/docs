@@ -54,7 +54,7 @@ The 1% profit fee is 0.1515 USDC, so you receive 24.8485 USDC.
 
 | Limit | Value |
 | --- | --- |
-| Entry RFQ open | Until the taker accepts or cancels, for at most 1 hour (`expires_at`), while the taker's [account stream](/hyperliquid/api-reference/websocket/account) is connected. |
+| Entry RFQ open | Until the taker accepts or cancels, for at most 1 hour (`expires_at`), while the taker's [account stream](/hyperliquid/api-reference/streams/open-stream) is connected. |
 | Cash-out RFQ open | The same as an entry RFQ. It also closes once the position settles or closes. |
 | RFQ Totalis opens for a taker | Copy trades and suggested combos: 20 seconds for an entry, 30 seconds for a cash-out. |
 | Cash-out offer in the Totalis app | The app shows the owner no offer when no bid arrives within 5 seconds of the cash-out RFQ opening. A later bid still shows while the owner keeps the cash-out open. |
@@ -140,23 +140,91 @@ For every account. A sponsored deposit takes a wallet session or an API key with
 
 ## Rate limits
 
-Over quota returns `429 RATE_LIMITED` with `Retry-After` in seconds. Each route also has a total limit across
-all callers, so you can get a `429` below these figures.
+Every route has a per-minute limit. A request over one returns `429 RATE_LIMITED` with `Retry-After` in
+seconds, and nothing changed ([Back off](#back-off)). Minutes are fixed clock minutes, the same on every
+Totalis server.
 
-| Route | Per account (per maker for maker routes), per minute |
+| Limit | Counted per | Applies to |
+| --- | --- | --- |
+| [Account budget](#account-budget) | Account, or maker for a maker key | Every signed-in request |
+| [Per route](#per-route) | Account, maker, partner or IP address | Every request, by route |
+| Route total | All callers together | Every route. When many callers use a route at once, you can get a `429` below your own limits. |
+| [Edge](#edge) | IP address | Every request to the API host |
+| [Requests running at once](#requests-running-at-once) | API key or session, account, IP address | Every request |
+
+### Account budget
+
+Every signed-in request spends units from one budget per account each minute, whichever route it calls.
+
+| Request | Units |
 | --- | --- |
-| [Create RFQ](/hyperliquid/api-reference/rfqs/create-rfq), [Cash out position](/hyperliquid/api-reference/positions/cash-out-position) | 30, shared |
-| [Accept quote](/hyperliquid/api-reference/quotes/accept-quote) | 30 |
-| [Create quote](/hyperliquid/api-reference/quotes/create-quote), [Cancel quote](/hyperliquid/api-reference/quotes/cancel-quote) | 3,600 each |
-| [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) | 1,800 |
-| [List quotes](/hyperliquid/api-reference/quotes/list-quotes), [Get acceptance](/hyperliquid/api-reference/quotes/get-acceptance) | 600 each |
-| Position and capital reads | 120, shared |
-| [List activity](/hyperliquid/api-reference/account/list-activity) | 120 |
-| [Get P&L](/hyperliquid/api-reference/account/get-p-l) | 60 |
-| [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) | 3 |
-| [Create API key](/hyperliquid/api-reference/api-keys/create-api-key), key rotations and key challenges | 10, shared |
-| [Revoke API key](/hyperliquid/api-reference/api-keys/revoke-api-key) | 60 |
-| [Admit own maker](/hyperliquid/api-reference/makers/admit-own-maker) | 10 |
+| Read (`GET`) | 1 |
+| Write (`POST`, `PUT`, `DELETE`) | 2 |
+| Reads or moves balances, positions or funds | 1 more |
+
+The budget is 1,200 units a minute per account, and 12,000 for a maker. Every signed-in response carries
+`RateLimit-Limit` (your budget) and `RateLimit-Remaining` (what is left this minute). Slow down before
+`RateLimit-Remaining` reaches 0.
+
+### Per route
+
+Each route also has its own limit per minute. A limit marked shared is one count across the routes in its row, and across any other row it names.
+
+| Route | Per minute | Counted per |
+| --- | --- | --- |
+| **Trading** | | |
+| [Create RFQ](/hyperliquid/api-reference/rfqs/create-rfq), [Cash out position](/hyperliquid/api-reference/positions/cash-out-position) | 30, shared | Account |
+| [Cancel RFQ](/hyperliquid/api-reference/rfqs/cancel-rfq) | 60 | Account |
+| [Accept quote](/hyperliquid/api-reference/quotes/accept-quote) | 30 | Account |
+| [Get acceptance](/hyperliquid/api-reference/quotes/get-acceptance), [List quotes](/hyperliquid/api-reference/quotes/list-quotes) | 600 each | Account |
+| [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) | 600 signed in, 30 signed out | Account or maker, else IP address |
+| [Get RFQ](/hyperliquid/api-reference/rfqs/get-rfq) | 2,400 signed in, 5 signed out | Account or maker, else IP address |
+| **Market making** | | |
+| [Create quote](/hyperliquid/api-reference/quotes/create-quote), [Cancel quote](/hyperliquid/api-reference/quotes/cancel-quote) | 3,600 each | Maker |
+| [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) | 1,800 | Maker |
+| [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes) | 10 | Maker |
+| [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances), [Get maker withdrawal](/hyperliquid/api-reference/makers/get-maker-withdrawal), [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction) | 600 each | Maker |
+| [Create collateral reduction](/hyperliquid/api-reference/makers/create-collateral-reduction), [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction) | 30, shared | Maker |
+| [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital), [List quote history](/hyperliquid/api-reference/makers/list-quote-history), [Get maker performance](/hyperliquid/api-reference/makers/get-maker-performance) | 120, shared with position reads | Maker |
+| [Get own maker](/hyperliquid/api-reference/makers/get-own-maker) | 6,000 | Account |
+| [Admit own maker](/hyperliquid/api-reference/makers/admit-own-maker) | 10 | Account |
+| **Account** | | |
+| [Get identity](/hyperliquid/api-reference/account/get-identity), [Get balances](/hyperliquid/api-reference/account/get-balances), [Get account value](/hyperliquid/api-reference/account/get-account-value), [Get operation](/hyperliquid/api-reference/account/get-operation), [List HyperCore exits](/hyperliquid/api-reference/core-exits/list-hypercore-exits) | 240 each | Account |
+| [List operations](/hyperliquid/api-reference/account/list-operations), [Get withdrawal](/hyperliquid/api-reference/withdrawals/get-withdrawal), [Get HyperCore exit](/hyperliquid/api-reference/core-exits/get-hypercore-exit) | 120 each | Account |
+| [List positions](/hyperliquid/api-reference/positions/list-positions), [Get position](/hyperliquid/api-reference/positions/get-position) | 120, shared with maker capital reads | Account |
+| [List activity](/hyperliquid/api-reference/account/list-activity) | 120 | Account |
+| [Get P&L](/hyperliquid/api-reference/account/get-p-l) | 60 | Account |
+| [Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval) | 120 | Account |
+| [Create wallet approval](/hyperliquid/api-reference/deposits/create-wallet-approval) | 6 | Account |
+| [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) | 3, and 5 an hour ([Deposits and exits](#deposits-and-exits)) | Account |
+| [Create withdrawal](/hyperliquid/api-reference/withdrawals/create-withdrawal), [Create HyperCore exit](/hyperliquid/api-reference/core-exits/create-hypercore-exit), [Abandon HyperCore exit](/hyperliquid/api-reference/core-exits/abandon-hypercore-exit), [Create run-off claim](/hyperliquid/api-reference/withdrawals/create-run-off-claim) | 20, shared | Account |
+| **API keys** | | |
+| [List API keys](/hyperliquid/api-reference/api-keys/list-api-keys), [List API key scopes](/hyperliquid/api-reference/api-keys/list-api-key-scopes), and their maker versions | 600 each | Account |
+| [Create API key](/hyperliquid/api-reference/api-keys/create-api-key), key rotations and key challenges, account and maker | 10, shared | Account |
+| [Revoke API key](/hyperliquid/api-reference/api-keys/revoke-api-key), account and maker | 60 | Account |
+| **Partners** | | |
+| [Admit wallet](/hyperliquid/api-reference/partners/admit-wallet) | 3,000 | Partner |
+| [Get partner report](/hyperliquid/api-reference/partners/get-partner-report), [List partner fills](/hyperliquid/api-reference/partners/list-partner-fills), [List webhook events](/hyperliquid/api-reference/partners/list-webhook-events) | 60 each | Partner |
+| [Get user account value](/hyperliquid/api-reference/partners/get-user-account-value) | 600 | Partner |
+| [End wallet session](/hyperliquid/api-reference/wallet-sessions/end-wallet-session) | 60 | IP address |
+| **Deployment** | | |
+| [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) | 240 | Account when signed in, else IP address |
+
+An account a partner site signs in with the user's own wallet also has at most 10 withdrawals, exits to
+HyperCore and run-off claims an hour, together. Accounts that sign in to the Totalis app don't
+([Wallet sign-in and partners](#wallet-sign-in-and-partners)).
+
+### Edge
+
+Every request to the API host, any route, signed in or not, counts toward 1,200 a minute per IP address. Over it,
+the edge answers `429` without the JSON error body. Many clients behind one IP address share it.
+
+| Limit | Value |
+| --- | --- |
+| [Create wallet challenge](/hyperliquid/api-reference/wallet-sessions/create-wallet-challenge), [Create wallet session](/hyperliquid/api-reference/wallet-sessions/create-wallet-session) | 5 per 10 seconds per IP address, shared. Over it, the edge answers `429` for 10 seconds, without the JSON error body. |
+| Market reads (Markets in the API reference) | The edge limit only |
+| [Open stream](/hyperliquid/api-reference/streams/open-stream) | 4 open per account ([WebSocket](/hyperliquid/api-reference/websocket/connection)) |
+| [Market stream](/hyperliquid/api-reference/websocket/market-data) connections | One ceiling shared by every client. At it, the upgrade returns `429 CONNECTION_LIMIT` with `Retry-After`. A browser can't read a failed upgrade's headers, so reconnect with exponential backoff. |
 
 ### Requests running at once
 
@@ -195,15 +263,3 @@ action is switched off: read `error.code`, and resend only when `error.retry` is
   before their deadline.
 - Resend a confirm that got a `503` only while its 2 second deadline hasn't passed.
 - The SDK does this by default ([Retries](/hyperliquid/sdk/resume-and-retry#retries)).
-
-### Without a credential
-
-Reads that send no credential, such as market reads and
-[Get deployment](/hyperliquid/api-reference/deployment/get-deployment), have no per-account quota. They are best
-effort. On a `429` or `503`, wait `Retry-After` seconds before you resend. Back off exponentially when a response
-has no `Retry-After`.
-
-| Limit | Value |
-| --- | --- |
-| [Create wallet challenge](/hyperliquid/api-reference/wallet-sessions/create-wallet-challenge), [Create wallet session](/hyperliquid/api-reference/wallet-sessions/create-wallet-session) | 5 per 10 seconds per IP address, shared. Over it, the edge answers `429` for 10 seconds, without the JSON error body. |
-| [Market stream](/hyperliquid/api-reference/websocket/market-data) connections | One ceiling shared by every client. At it, the upgrade returns `429 CONNECTION_LIMIT` with `Retry-After`. A browser can't read a failed upgrade's headers, so reconnect with exponential backoff. |
