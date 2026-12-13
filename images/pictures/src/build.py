@@ -127,7 +127,7 @@ page('referrals',
      None, zoom=1.0)
 
 page('hl-realtime',
-     who(1, 'Your bot') + dl() + box('Read', s='HTTP') + dl() + box('Subscribe', s='page cursor') + dl() + box('Events', s='in order', tall=True, hi=True) + dl() + box('Resume', s='saved cursor'),
+     who(1, 'Your bot') + dl() + box('Read', s='HTTP') + dl() + box('Subscribe', s='stream cursor') + dl() + box('Events', s='in order', tall=True, hi=True) + dl() + box('Resume', s='saved cursor'),
      [(0, 'start', True), (50, 'live', True), (100, 'reconnect', False)], zoom=1.1)
 
 # Hyperliquid market making: RFQ, quote, confirm, back, settle

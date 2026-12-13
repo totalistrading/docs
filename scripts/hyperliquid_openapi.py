@@ -4,9 +4,7 @@
 The source is hip4-backend's public spec (tools/public_openapi.py), which already leaves out the
 app-only routes. This script:
 
-- files every operation under one sidebar group (PAGES), by resource on one axis: Markets,
-  RFQs & Quotes, Positions, Account, Makers, Partners & wallet sign-in, API keys, Deployment and WebSocket. The group becomes the
-  operation's tag;
+- groups operations by resource in PAGES. The sidebar group becomes the operation's tag;
 - titles every page with one pattern, verb + resource ("Create RFQ", "Accept quote"), replacing
   the spec's summary;
 - gives every page a stable URL, /hyperliquid/api-reference/<resource>/<title>, kept by resource so
@@ -82,7 +80,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ],
     ),
     "Account": (
-        "The account a key acts for: identity, balances, activity, operations, withdrawals, deposits and HyperCore exits.",
+        "Your identity, balances, activity, RFQs, quotes, acceptances, operations, withdrawals, deposits and HyperCore exits.",
         [
             ("GET /v1/me", "Get identity", "Account"),
             ("GET /v1/me/balances", "Get balances", "Account"),
