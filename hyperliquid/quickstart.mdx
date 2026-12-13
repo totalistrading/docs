@@ -55,7 +55,7 @@ export TOTALIS_API_KEY="ttk_v1_prd_..."
 
 | You are | Get the key |
 | --- | --- |
-| A trader bot, from code | `issueApiKey({ label, preset: "TAKER" })` ([API keys](/hyperliquid/sdk/trading#api-keys)) |
+| A trader bot, from code | Include `rfq:read` for the SDK's initial load ([API keys](/hyperliquid/sdk/trading#api-keys)) |
 | A market maker | Headless: [Market making](/hyperliquid/guides/market-making#set-up) |
 | An account whose own wallet signs in on a partner's site | From its wallet session ([Create, rotate, revoke](/hyperliquid/authentication#create-rotate-revoke)) |
 | Building a frontend for your own users | [Build on Totalis](/hyperliquid/build/overview) |
@@ -79,15 +79,22 @@ curl https://hip4-api.totalis.trade/v1/me \
 
 ## 4. Request quotes
 
-Subscribe to your account first, so no quote is missed:
+Subscribe before you create the RFQ. To follow new events, get a starting cursor from the public RFQ
+list without sending your key. Use the whole `stream.cursor` object, not `next_cursor`.
+
+With `jq` and `wscat` installed, run:
 
 ```bash
+subscribe=$(curl -fsS 'https://hip4-api.totalis.trade/v1/rfqs?limit=1' |
+  jq -ce '.stream.cursor // empty | {method:"subscribe", subscription:{kind:"account", cursor:.}}') &&
 wscat -c wss://hip4-ws.totalis.trade/v1/stream -s totalis.realtime.v2 \
-  -H "Authorization: Bearer $TOTALIS_API_KEY"
-> {"method":"subscribe","subscription":{"kind":"account"}}
+  -H "Authorization: Bearer $TOTALIS_API_KEY" -x "$subscribe" -w -1
 ```
 
-Then create an RFQ for 5 USDC on `YES` of outcome `1209`:
+Wait for `subscriptionResponse` with `resume: "REPLAY"`. Leave the socket open. If you also need
+existing quotes or RFQs, [load your account first](/hyperliquid/api-reference/websocket/account#load-your-account).
+
+In another terminal with `TOTALIS_API_KEY` set, create an RFQ for 5 USDC on `YES` of outcome `1209`:
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/rfqs \

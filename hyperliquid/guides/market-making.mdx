@@ -18,8 +18,9 @@ assistant write the bot, start from [Build a maker bot with AI](/hyperliquid/gui
 
 <Steps>
   <Step title="Receive RFQs">
-    Subscribe to the [maker channel](/hyperliquid/api-reference/websocket/maker). Its snapshot holds every open
-    RFQ, and `RFQ_CREATED` adds each new one with its legs, `stake` and `taker`, but no price. Price each leg from
+    [Read open RFQs and pending acceptances](/hyperliquid/api-reference/websocket/maker#load-your-maker),
+    then subscribe with the RFQ list's starting cursor.
+    `RFQ_CREATED` adds each new RFQ with its legs, `stake` and `taker`, but no price. Price each leg from
     your own Hyperliquid market data ([Price entries](#price-entries)).
   </Step>
   <Step title="Quote">
@@ -368,15 +369,12 @@ Follow `operation_id` on `OPERATION_UPDATED`, since an `ACCEPTED` fill can still
     Every code is on [Errors](/hyperliquid/errors#codes).
   </Accordion>
   <Accordion title="After a restart">
-    Subscribe from your saved cursor, then answer every acceptance still waiting for you before its `deadline`.
-    Don't quote those RFQs again first.
+    If you saved your state and cursor together, resume from that cursor. `QUOTE_ACCEPTED` brings
+    acceptances you missed and `QUOTE_ACCEPTANCE_ENDED` tells you which ended. Check every page of
+    [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) for any still waiting.
 
-    - On `REPLAY`, the replayed `QUOTE_ACCEPTED` events carry what arrived while you were away, and
-      `QUOTE_ACCEPTANCE_ENDED` events say which of those already ended.
-    - On `SNAPSHOT` or `RESET`, the snapshot's `acceptances` holds the acceptances still waiting for you,
-      earliest deadline first. If `truncated` lists it, page the rest.
-    - Either way, [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) returns every one still
-      waiting: follow `next_cursor` until `has_more` is false.
+    Without saved state, or after `CURSOR_RESET`, [load your maker](/hyperliquid/api-reference/websocket/maker#load-your-maker)
+    again. Answer pending acceptances before their `deadline` and before quoting those RFQs again.
 
     Keep the `quote_id`s you created in durable storage, so a restarted bot confirms only terms it published.
   </Accordion>
@@ -488,7 +486,7 @@ create, rotate or revoke keys. /mm lists them with their status, read-only.
 | Revoke | A wallet session | [Revoke maker API key](/hyperliquid/api-reference/api-keys/revoke-maker-api-key) |
 
 Without a session, pass just the `Origin` header to `createApiKeyClient`. The SDK functions for each row are in
-[Issue the maker's keys](/hyperliquid/sdk/making#issue-the-makers-keys).
+[Issue the maker's keys](/hyperliquid/sdk/making#issue-the-maker%E2%80%99s-keys).
 [Create, rotate, revoke](/hyperliquid/authentication#create-rotate-revoke) has the approval and the overlap rules,
 and [Scopes](/hyperliquid/authentication#scopes) the two maker scope sets.
 

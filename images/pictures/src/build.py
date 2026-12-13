@@ -126,10 +126,9 @@ page('referrals',
      '</div>',
      None, zoom=1.0)
 
-# Hyperliquid real time: connect, snapshot, events, resume from the saved place
 page('hl-realtime',
-     who(1, 'Your bot') + dl() + box('Connect', s='API key') + dl() + box('Snapshot') + dl() + box('Events', s='in order', tall=True, hi=True) + dl() + box('Resume', s='saved place'),
-     [(0, 'connect', True), (50, 'live', True), (100, 'reconnect', False)], zoom=1.1)
+     who(1, 'Your bot') + dl() + box('Read', s='HTTP') + dl() + box('Subscribe', s='page cursor') + dl() + box('Events', s='in order', tall=True, hi=True) + dl() + box('Resume', s='saved cursor'),
+     [(0, 'start', True), (50, 'live', True), (100, 'reconnect', False)], zoom=1.1)
 
 # Hyperliquid market making: RFQ, quote, confirm, back, settle
 page('hl-market-maker',

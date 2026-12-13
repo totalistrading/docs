@@ -97,7 +97,7 @@ closes use the same codes.
 | `UNAUTHENTICATED` | 401 | - | `NEVER` | The credential is missing, invalid, expired or revoked. |
 | `FORBIDDEN` | 403 | - | `NEVER` | The credential is valid but lacks the scope, permission or role this operation needs. |
 | `ORIGIN_NOT_ALLOWED` | 403 | - | `NEVER` | The browser origin is not allowed to call this route. |
-| `ACCESS_REQUIRED` | 403 | - | `NEVER` | The wallet has no Totalis account: sign up in the Totalis app, or have a partner admit the wallet, before creating an account. |
+| `ACCESS_REQUIRED` | 403 | - | `NEVER` | The wallet has no Totalis account: sign up in the Totalis app, have a partner admit the wallet, or open a maker from it as its controller, before creating an account. |
 | `NOT_FOUND` | 404 | - | `NEVER` | The resource does not exist or is not visible to this credential. |
 | `IDENTITY_NOT_FOUND` | 404 | - | `NEVER` | The account has no venue identity yet; bind the embedded wallet first. |
 | `QUOTE_NOT_FOUND` | 404 | - | `NEVER` | The quote does not exist. |
@@ -105,15 +105,14 @@ closes use the same codes.
 | `STATE_CONFLICT` | 409 | - | `REFRESH` | The resource changed and no longer admits this request. |
 | `STALE_CURSOR` | 409 | - | `REFRESH` | The cursor belongs to an older catalog or browse generation; restart from the first page. |
 | `CURSOR_EXPIRED` | 409 | - | `REFRESH` | The account-read snapshot behind this cursor expired or its scope changed; restart from the first page. |
-| `CURSOR_RESET` | 409 | 1008 | `REFRESH` | The realtime cursor is no longer replayable; take a fresh snapshot. |
+| `CURSOR_RESET` | 409 | 1008 | `REFRESH` | The realtime cursor is no longer replayable; read the state again over HTTP and resubscribe from those pages' stream cursor. |
 | `SECRET_UNAVAILABLE` | 409 | - | `NEVER` | The one-time secret was already issued and cannot be shown again. |
 | `ROTATION_IN_PROGRESS` | 409 | - | `REFRESH` | Another rotation of this key is in progress. |
 | `RFQ_NOT_CANCELLABLE` | 409 | - | `NEVER` | The RFQ has progressed past cancellation. |
 | `RFQ_NOT_OPEN` | 409 | - | `REFRESH` | The RFQ is no longer open. |
-| `RFQ_GENERATION_STALE` | 409 | - | `REFRESH` | The RFQ generation the quote targets was superseded. |
 | `QUOTE_EXPIRED` | 409 | - | `REFRESH` | The quote lapsed before the accept reached it. Read the RFQ's quotes again and accept a listed one. |
 | `QUOTE_CANCELLED` | 409 | - | `REFRESH` | The maker cancelled the quote. |
-| `QUOTE_REPLACED` | 409 | - | `REFRESH` | A newer quote from the same maker replaced this one. |
+| `QUOTE_REPLACED` | 409 | - | `REFRESH` | A newer quote replaced this one: the same maker's, or a better one the RFQ now shows its taker. Nothing was admitted; take the quote the RFQ shows. |
 | `QUOTE_SIGNER_CHANGED` | 409 | - | `REFRESH` | The maker's quote signer changed after the quote was signed. |
 | `QUOTE_CAPACITY_EXCEEDED` | 409 | - | `REFRESH` | The maker's current capacity does not cover the quote. |
 | `CORE_ACCOUNT_NOT_READY` | 409 | - | `REFRESH` | The HyperCore account is not an initialized user. |
@@ -121,14 +120,16 @@ closes use the same codes.
 | `INSUFFICIENT_WALLET_BALANCE` | 409 | - | `REFRESH` | The wallet's USDC, less what its other pending work already draws, does not cover the deposit. Read the balances and deposit at most what the wallet has available. |
 | `CORE_MOVE_IN_FLIGHT` | 409 | - | `REFRESH` | A HyperCore transfer for this account is still in flight. |
 | `ACCEPTANCE_IN_FLIGHT` | 409 | - | `REFRESH` | Another entry acceptance by this account still awaits its maker or its trade, and an account has one in flight at a time. Nothing was created; once that acceptance's operation ends, accept a fresh quote. |
+| `INSUFFICIENT_CASH` | 409 | - | `REFRESH` | The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds. |
+| `ACTION_IN_FLIGHT` | 409 | - | `REFRESH` | The account's vault cash covers the amount, but earlier actions of this account still settling hold part of it. Nothing was created; once they end, read the balances and try again. |
 | `GOLDEN_CASHOUT_REFUSED` | 409 | - | `NEVER` | This position was a golden gift, which is never sold back to its maker, whoever holds it now. |
 | `INVALID_SIGNATURE` | 422 | - | `NEVER` | The signature does not verify for the signed terms. |
 | `WALLET_CONTRACT_UNSUPPORTED` | 422 | - | `NEVER` | Wallet sign-in needs an externally owned account; this address holds contract code. |
 | `WRONG_AUTHORITY` | 422 | - | `REFRESH` | The signature is not from the current authority: the taker wallet for an accept, or the maker's current quote signer for a confirm. |
+| `STAKE_BELOW_MINIMUM` | 422 | - | `NEVER` | The entry stake is below `min_entry_stake` (GET /v1/deployment), the least stake whose net of the taker fee reaches the vault's minimum. Nothing was created, and no maker saw the RFQ; a quote on an RFQ opened before the minimum rose answers it too. Ask again at or above the minimum. |
 | `KEY_LIMIT_REACHED` | 422 | - | `NEVER` | The owner already holds the maximum number of API keys. |
 | `RATE_LIMITED` | 429 | - | `BACKOFF` | The request quota for this credential or route is exhausted. |
 | `CONNECTION_LIMIT` | 429 | - | `BACKOFF` | The stream connection limit is reached. |
-| `QUOTE_EXPOSURE_LIMIT` | 429 | - | `BACKOFF` | The maker's open quote exposure is at its limit. |
 | `INTERNAL_ERROR` | 500 | 1011 | `BACKOFF` | Something failed on Totalis's side that no dependency or input explains, such as a bug or a broken invariant; it is logged with its cause under `request_id`. Retry after Retry-After with the same idempotency key; if it persists, report the `request_id`. |
 | `DEPENDENCY_STALE` | 503 | 1013 | `BACKOFF` | A projection or upstream the request depends on (chain projection, HyperCore state, database) is behind its freshness bound or unavailable. |
 | `AUTHORIZATION_UNAVAILABLE` | 503 | - | `BACKOFF` | Identity or credential authority storage is unavailable. |
@@ -141,19 +142,16 @@ closes use the same codes.
 | `COLLATERAL_REDUCTION_UNAVAILABLE` | 503 | - | `BACKOFF` | This vault does not serve collateral reductions now. |
 | `SPONSORSHIP_UNAVAILABLE` | 503 | - | `BACKOFF` | Venue gas sponsorship is unavailable. |
 | `CONTRACT_SIGNATURE_OVERLOADED` | 503 | - | `BACKOFF` | Contract signature verification is at capacity. |
-| `QUOTE_EXPOSURE_STALE` | 503 | - | `BACKOFF` | The maker's exposure projection is stale. |
-| `COMBO_AUTOMATIC_DISABLED` | 503 | - | `BACKOFF` | Automatic combo quoting is disabled. |
 | `GAS_PRICE_ABOVE_CEILING` | 503 | - | `BACKOFF` | The HyperEVM gas price is above the level at which Totalis accepts quotes; nothing was placed or accepted. Quotes keep coming; retry once the price falls. |
 | `EXECUTION_BACKLOG_FULL` | 503 | - | `BACKOFF` | The venue's on-chain queue cannot send this trade before its quote expires; nothing was created. Retry after Retry-After with a fresh quote. |
 | `EMBEDDED_WALLET_UNAVAILABLE` | 503 | - | `BACKOFF` | The bound embedded wallet is unavailable. |
 | `CONNECTION_DRAIN` | 503 | 1012 | `BACKOFF` | The stream replica is draining; reconnect and resume from the last applied cursor. |
-| `INVALID_SUBSCRIPTION` | - | 1008 | `NEVER` | The first stream frame is not a valid subscribe. |
+| `INVALID_SUBSCRIPTION` | - | 1008 | `NEVER` | The first stream frame is not a valid subscribe. A /v1/stream subscribe needs a cursor: read it from the stream position of the HTTP pages that loaded the state. |
 | `SUBSCRIPTION_DENIED` | - | 1008 | `NEVER` | The credential may not subscribe to the requested channels or outcomes. |
 | `AUTHORIZATION_REVOKED` | - | 1008 | `NEVER` | The credential that opened the stream lost its authorization. |
 | `STREAM_REPLACED` | - | 1008 | `NEVER` | The owner's browser session opened a newer stream past its live-stream limit, which replaced this one. Reconnecting replaces the owner's oldest stream in turn. |
 | `SLOW_CONSUMER` | - | 1008 | `BACKOFF` | The client fell behind; reconnect and resume from the last applied cursor. |
 | `RESNAPSHOT_REQUIRED` | - | 1008 | `REFRESH` | The stream cannot continue from this state; reload HTTP state and resubscribe. |
-| `SNAPSHOT_TOO_LARGE` | - | 1013 | `BACKOFF` | The snapshot exceeds the frame ceiling. |
 
 {/* error-registry:end */}
 

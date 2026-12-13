@@ -6,28 +6,35 @@ description: 'Keep an account or maker in sync with TotalisStream, page through 
 
 ## Stream events
 
-`createTotalis` and `createMaker` start their own stream. To follow an account or a maker without them, use
-`TotalisStream`:
+`createTotalis` reads your open RFQs, quotes and pending acceptances before subscribing.
+Use a key with `rfq:read` and `quote:read` for those reads and `account:stream` for your events.
+If you only have `account:stream`, use the [new events example](/hyperliquid/guides/realtime#example).
 
 ```ts
-import { TotalisStream } from "@totalis/hip4-client/realtime";
+import { createTotalis } from "@totalis/hip4-client";
 
-const stream = new TotalisStream({
+const { stream } = createTotalis({
   environment: "production",
   accessToken: process.env.TOTALIS_API_KEY!,
-  subscription: { kind: "account" }, // or { kind: "maker", maker_id: "7" }
 });
 
-stream.on("event", (event) => console.log(event.event_type, event.payload));
-stream.start();
+stream.on("event", (event) => console.log(event.event_type, event.cursor));
+await stream.live();
 ```
 
-The stream applies the snapshot or replay, drops duplicates, and reconnects from the last applied cursor.
+`createMaker` loads [open RFQs and pending confirmations](/hyperliquid/api-reference/websocket/maker#load-your-maker)
+for its stream. Both clients reconnect from the last applied cursor and reload over HTTP after a reset.
+The SDK emits `snapshot` locally from those reads. The socket never sends it.
+
+If you construct `TotalisStream` directly, pass `cursor` or `load` at the top level, alongside
+`subscription`. A `load(signal)` function returns `{ resources, position }`. Use `earliestPosition`
+from `@totalis/hip4-client` on the pages' `stream` objects to get `position`. Keep
+`publication_freshness` enabled with `load`.
 
 - `status` is `live` only while it is caught up.
 - `serverNow()` is the venue clock.
-- On close it follows the close reason's `retry`: `BACKOFF` resumes, `REFRESH` (or a `reset` frame) emits `reset`
-  and takes a fresh snapshot, and `NEVER` ends it with `StreamClosedError`.
+- On `CURSOR_RESET` a standalone stream without `load` stops. Read your state again and start
+  a new stream with the new cursor.
 - In a browser it authenticates with the `auth.<token>` subprotocol and the page's origin. In Node and React
   Native it sends the bearer header ([Connection](/hyperliquid/api-reference/websocket/connection)).
 

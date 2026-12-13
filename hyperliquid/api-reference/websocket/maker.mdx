@@ -4,15 +4,34 @@ icon: 'chart-candlestick'
 description: 'The maker subscription: every open RFQ to quote, the acceptances to confirm, and your maker operations, positions and capital.'
 ---
 
-Needs a key for this `maker_id`. Connecting and resuming are on
-[Connection](/hyperliquid/api-reference/websocket/connection).
+Use a key for this `maker_id` with `replay:read` and the [maker scopes](/hyperliquid/authentication#scopes)
+for the events you need.
+
+## Load your maker
+
+1. Page through [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) with your maker key.
+   Keep the first page's `stream.cursor`, even if the list is empty. Deduplicate by `rfq_id`.
+2. Then page through [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances)
+   for pending confirmations. This list has no stream cursor.
+3. Subscribe with the RFQ cursor. [Apply the replay](/hyperliquid/api-reference/websocket/connection#apply-events)
+   over those reads. Match acceptances by `quote_id` and handle pending confirmations before quoting again.
+
+On `CURSOR_RESET`, repeat these reads. If you also load [operations](/hyperliquid/api-reference/account/list-operations),
+use the earliest `stream.cursor` across the RFQ and operation pages.
 
 ## Subscribe
+
+Replace `7` with your maker ID and `cursor` with the object from your HTTP read or your last applied event.
 
 ```json
 {
   "method": "subscribe",
-  "subscription": { "kind": "maker", "maker_id": "7", "publication_freshness": true }
+  "subscription": {
+    "kind": "maker",
+    "maker_id": "7",
+    "cursor": { "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60", "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61", "sequence": "184240" },
+    "publication_freshness": true
+  }
 }
 ```
 
@@ -20,21 +39,21 @@ Needs a key for this `maker_id`. Connecting and resuming are on
 | --- | --- | --- |
 | `kind` | Yes | `maker`. |
 | `maker_id` | Yes | Your key's maker. Another maker's ID closes with `SUBSCRIPTION_DENIED`. |
-| `cursor` | No | Your last applied cursor. Needs `replay:read`. |
+| `cursor` | Yes | Your starting cursor or [last applied cursor](/hyperliquid/api-reference/websocket/connection#resume). |
 | `account_reads` | No | `true` for `readInvalidated` frames. |
 | `publication_freshness` | No | `true` for a 1 second heartbeat and `publication` checkpoints. Set it: a quiet maker socket sends no other frames, so the heartbeat is how you notice it died. |
 | `capital` | No | `true` for [`capital` frames](#capital): your capital pushed as it changes, so you don't read it before you quote. Needs `vault:read`. |
 
-Don't send `open_rfqs`: the maker snapshot always carries it, and a maker subscribe that sets it closes with
-`INVALID_SUBSCRIPTION`.
+Leave out `open_rfqs`. Makers get RFQ events with `rfq:read`. Setting `open_rfqs: true` on a maker
+subscription closes it with `INVALID_SUBSCRIPTION`.
 
 A key receives only the frames its scopes allow:
 
 | Frames | Needs |
 | --- | --- |
-| `open_rfqs`, `RFQ_*` | `rfq:read` |
-| `acceptances`, `QUOTE_ACCEPTED`, `QUOTE_ACCEPTANCE_ENDED` | `quote:read` |
-| `operations`, `OPERATION_UPDATED`, `POSITION_*`, `MAKER_CAPITAL_UPDATED`, `COLLATERAL_REDUCTION_UPDATED`, `capital` | `vault:read` |
+| `RFQ_*` | `rfq:read` |
+| `QUOTE_ACCEPTED`, `QUOTE_ACCEPTANCE_ENDED` | `quote:read` |
+| `OPERATION_UPDATED`, `POSITION_*`, `MAKER_CAPITAL_UPDATED`, `COLLATERAL_REDUCTION_UPDATED`, `capital` | `vault:read` |
 
 ## Event
 
@@ -111,21 +130,3 @@ and check its `MAKER_QUOTE` action against it before you quote, instead of readi
 
 If no `capital` frame arrives for 15 seconds, read [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)
 until one does. Capital frames are not events: they have no cursor and a replay doesn't resend them.
-
-## Snapshot
-
-```json
-{
-  "channel": "snapshot",
-  "data": {
-    "cursor": { "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60", "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61", "sequence": "184240" },
-    "resources": { "open_rfqs": [], "acceptances": [], "operations": [] }
-  }
-}
-```
-
-| Class | Holds | Pages the rest when `truncated` |
-| --- | --- | --- |
-| `open_rfqs` | Every open RFQ | [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) |
-| `acceptances` | Acceptances waiting for your confirm, earliest deadline first | [List acceptances](/hyperliquid/api-reference/quotes/list-acceptances) |
-| `operations` | Your maker's operations still in progress | [List operations](/hyperliquid/api-reference/account/list-operations) |
