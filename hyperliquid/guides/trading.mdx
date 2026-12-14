@@ -11,7 +11,7 @@ to sign, and USDC on HyperEVM in your wallet (`usdc.address` in
 
 ## The taker loop
 
-1. Subscribe to the [account channel](/hyperliquid/api-reference/websocket/account) and wait for the snapshot.
+1. If you have open RFQs, quotes or operations, [load your account](/hyperliquid/api-reference/websocket/account#load-your-account) first. Otherwise, [get a starting cursor](/hyperliquid/quickstart#4-request-quotes). Subscribe and wait for `subscriptionResponse`.
 2. [Create an RFQ](#create-rfq).
 3. Wait for `QUOTE_CREATED`: it carries [the best quote](#receive-the-best-quote) on your RFQ.
 4. Sign the quote and [accept](#accept) it.
@@ -27,16 +27,12 @@ when the legs or stake change.
 
 ### Create RFQ
 
-Legs go in strictly ascending `outcome_id` order. One leg is a single; two or more make a combo. Which markets
-and legs are allowed: [Leg rules](#leg-rules).
+Pick [an eligible market](/hyperliquid/quickstart#1-read-a-market) and
+[request quotes](/hyperliquid/quickstart#4-request-quotes). One leg is a single. For a combo,
+send two or more legs in strictly ascending `outcome_id` order. Check the [leg rules](#leg-rules)
+for each one.
 
-```bash
-curl https://hip4-api.totalis.trade/v1/rfqs \
-  -H "Authorization: Bearer $TOTALIS_API_KEY" \
-  -H "Idempotency-Key: 01a0df4e-5dc8-71f2-a3d4-c5b6a7988771" \
-  -H "Content-Type: application/json" \
-  -d '{ "stake": "25000000", "legs": [{ "outcome_id": "1209", "side": "YES" }] }'
-```
+`POST /v1/rfqs` returns the ID you'll see on quotes for this request:
 
 ```json
 { "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a" }

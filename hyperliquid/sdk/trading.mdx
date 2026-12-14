@@ -37,7 +37,7 @@ await totalis.withdraw({ destination: "0x222222222222222222222222222222222222222
 await totalis.close();
 ```
 
-`TOTALIS_API_KEY` is a `ttk_` key with `preset: "TAKER"` ([API keys](#api-keys)). The signer must be the
+`TOTALIS_API_KEY` is a `ttk_` key with the taker scopes plus `rfq:read` ([API keys](#api-keys)). The signer must be the
 account's wallet. In a browser, pass `window.ethereum` or a wallet client ([Wallets and partners](/hyperliquid/sdk/wallets)).
 
 | Call | Does | Resolves |
@@ -222,11 +222,13 @@ Makers refuse such a leg, so a game is not offered in play.
 
 ## API keys
 
-A bot trades with a `ttk_` key of its account. Issue it once from a wallet session, with a preset instead of a
-list of scopes:
+A bot trades with a `ttk_` key of its account. Issue it once from a wallet session. The `TAKER`
+preset lacks `rfq:read`, which `createTotalis` needs to load open RFQs before it subscribes.
+Pass the scopes explicitly:
 
 ```ts
 import { createTotalis } from "@totalis/hip4-client";
+import { TAKER_SCOPES } from "@totalis/hip4-client/api-keys";
 import { signInWithWallet } from "@totalis/hip4-client/wallet-session";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -237,15 +239,17 @@ const owner = createTotalis({
   environment: "production", accessToken: session.access_token, signer: wallet, headers: { Origin: origin },
 });
 
-const { secret } = await owner.issueApiKey({ label: "Taker bot", preset: "TAKER", expires_in_days: 90 });
+const { secret } = await owner.issueApiKey({
+  label: "Taker bot", scopes: [...TAKER_SCOPES, "rfq:read"], expires_in_days: 90,
+});
 ```
 
 | `preset` | Grants | For |
 | --- | --- | --- |
-| `"TAKER"` | `TAKER_SCOPES`: open, cash out, fund from the wallet, deposit, withdraw, and read the account | A bot that trades its own account |
-| `"MAKER"` | `QUOTING_BOT_SCOPES`: read RFQs, quote, confirm, and read the maker's capital. Nothing that moves vault money. | A maker's quoting bot ([Issue the maker's keys](/hyperliquid/sdk/making#issue-the-makers-keys)) |
+| `"TAKER"` | `TAKER_SCOPES`: open, cash out, fund from the wallet, deposit, withdraw, and read the account | Trading over the raw API without the SDK's RFQ load |
+| `"MAKER"` | `QUOTING_BOT_SCOPES`: read RFQs, quote, confirm, and read the maker's capital. Nothing that moves vault money. | A maker's quoting bot ([Issue the maker's keys](/hyperliquid/sdk/making#issue-the-maker%E2%80%99s-keys)) |
 
-The secret is returned once. The SDK checks that the signed challenge grants exactly the preset's scopes. A
+The secret is returned once. The SDK checks that the signed challenge grants exactly the requested scopes. A
 refusal is `INVALID_REQUEST`, with the reason in the message and the refused entry in `field_violations`:
 `/preset`, or `/scopes/<i>` for a scope you listed (under `/request` when the challenge is refused). Every scope
 is on [Scopes](/hyperliquid/authentication#scopes).

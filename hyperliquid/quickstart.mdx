@@ -6,33 +6,17 @@ description: 'Get a Hyperliquid API key, make your first reads, and request your
 
 ## 1. Read a market
 
-Markets need no key:
+You don't need a key to list markets. Use `jq` to show up to five markets that
+[can take an RFQ](/hyperliquid/guides/trading#which-markets-can-be-a-leg) now:
 
 ```bash
-curl "https://hip4-api.totalis.trade/v1/markets?limit=1"
+curl -fsS 'https://hip4-api.totalis.trade/v1/markets?eligibility=ENABLED&combo=OPEN&limit=200' |
+  jq '{items: [.items[] | select(all(.sides[]; .reference.chance != null)) |
+    {outcome_id, title, native_question_id}][:5], next_cursor}'
 ```
 
-```json
-{
-  "items": [
-    {
-      "outcome_id": "1209",
-      "native_question_id": null,
-      "title": "HYPE touches 100 by 20261001-0000",
-      "status": "ACTIVE",
-      "sides": [
-        { "side": "YES", "coin": "#12090" },
-        { "side": "NO", "coin": "#12091" }
-      ]
-    }
-  ],
-  "next_cursor": "eyJnIjo2NDM3LCJhIjoxMjExLCJrIjoibWFya2V0In0",
-  "has_more": true
-}
-```
-
-The list is flat, one row per market. Markets of one question share `native_question_id`; a standalone market has
-`null`.
+Pick a market and save its `outcome_id` for step 4. If `items` is empty and `next_cursor` isn't
+`null`, append `&cursor=` and the value of `next_cursor` to the URL and try the next page.
 
 <AccordionGroup>
   <Accordion title="Markets and questions">
@@ -55,7 +39,7 @@ export TOTALIS_API_KEY="ttk_v1_prd_..."
 
 | You are | Get the key |
 | --- | --- |
-| A trader bot, from code | `issueApiKey({ label, preset: "TAKER" })` ([API keys](/hyperliquid/sdk/trading#api-keys)) |
+| A trader bot, from code | Include `rfq:read` for the SDK's initial load ([API keys](/hyperliquid/sdk/trading#api-keys)) |
 | A market maker | Headless: [Market making](/hyperliquid/guides/market-making#set-up) |
 | An account whose own wallet signs in on a partner's site | From its wallet session ([Create, rotate, revoke](/hyperliquid/authentication#create-rotate-revoke)) |
 | Building a frontend for your own users | [Build on Totalis](/hyperliquid/build/overview) |
@@ -79,30 +63,47 @@ curl https://hip4-api.totalis.trade/v1/me \
 
 ## 4. Request quotes
 
-Subscribe to your account first, so no quote is missed:
+Subscribe before you create the RFQ. To follow new events, get a starting cursor from the public RFQ
+list without sending your key. Use the whole `stream.cursor` object, not `next_cursor`.
+
+With `jq` and `wscat` installed, run:
 
 ```bash
+subscribe=$(curl -fsS 'https://hip4-api.totalis.trade/v1/rfqs?limit=1' |
+  jq -ce '.stream.cursor // empty | {method:"subscribe", subscription:{kind:"account", cursor:.}}') &&
 wscat -c wss://hip4-ws.totalis.trade/v1/stream -s totalis.realtime.v2 \
-  -H "Authorization: Bearer $TOTALIS_API_KEY"
-> {"method":"subscribe","subscription":{"kind":"account"}}
+  -H "Authorization: Bearer $TOTALIS_API_KEY" -x "$subscribe" -w -1
 ```
 
-Then create an RFQ for 5 USDC on `YES` of outcome `1209`:
+Wait for `subscriptionResponse` with `resume: "REPLAY"`. Leave the socket open. If you also need
+existing quotes or RFQs, [load your account first](/hyperliquid/api-reference/websocket/account#load-your-account).
+
+In another terminal with `TOTALIS_API_KEY` set, run this line, then paste the `outcome_id` from
+step 1 and press Enter:
 
 ```bash
+read -r OUTCOME_ID
+```
+
+Ask for a price on `YES` for 5 USDC. This uses `npx` to generate a fresh lowercase UUIDv7
+for the request. To retry the same request, rerun only the `curl` command with the same `request_id`.
+
+```bash
+body=$(jq -cn --arg id "${OUTCOME_ID:?Set OUTCOME_ID first}" \
+  '{stake:"5000000", legs:[{outcome_id:$id, side:"YES"}]}') &&
+request_id=$(npx --yes uuid v7) &&
 curl https://hip4-api.totalis.trade/v1/rfqs \
   -H "Authorization: Bearer $TOTALIS_API_KEY" \
-  -H "Idempotency-Key: 01a0df4e-5dc8-71f2-a3d4-c5b6a7988771" \
+  -H "Idempotency-Key: $request_id" \
   -H "Content-Type: application/json" \
-  -d '{ "stake": "5000000", "legs": [{ "outcome_id": "1209", "side": "YES" }] }'
+  -d "$body"
 ```
 
 ```json
 { "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a" }
 ```
 
-The best quote arrives on the socket as `QUOTE_CREATED`, with a `payout`. A better one replaces it.
-Generate a new lowercase UUIDv7 `Idempotency-Key` for every command.
+If a maker quotes, the socket sends `QUOTE_CREATED` with the best `payout`. A better quote replaces it.
 
 ## 5. Accept
 

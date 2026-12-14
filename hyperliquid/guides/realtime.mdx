@@ -1,15 +1,14 @@
 ---
 title: 'Real time'
 icon: 'tower-broadcast'
-description: 'Follow your trades and your maker live: which socket to open, snapshot then resume, and a client that reconnects without missing an event.'
+description: 'Read your current RFQs over HTTP, subscribe with a cursor and resume after a disconnect.'
 ---
 
-One WebSocket carries everything that happens to your account or your maker: RFQs, quotes, acceptances,
-on-chain operations, positions and balances. It sends a snapshot, then every change in order, each with a cursor
-you resume from after a drop.
+Read your current state over HTTP. Each page of RFQs includes a `stream.cursor` that tells the
+WebSocket where to start sending changes. You need a cursor even on your first connection.
 
-<img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-realtime-light.png" alt="Your bot connects with its key, takes a snapshot, applies events in order, and resumes from its saved place after a drop" />
-<img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-realtime-dark.png" alt="Your bot connects with its key, takes a snapshot, applies events in order, and resumes from its saved place after a drop" />
+<img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-realtime-light.png" alt="Read over HTTP, subscribe with the stream cursor, apply events in order and resume from the saved cursor." />
+<img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-realtime-dark.png" alt="Read over HTTP, subscribe with the stream cursor, apply events in order and resume from the saved cursor." />
 
 ## Pick a socket
 
@@ -26,6 +25,11 @@ you resume from after a drop.
 ## How a connection runs
 
 <Steps>
+  <Step title="Get a starting cursor">
+    To watch new events only, [get a cursor from the public RFQ list](#example).
+    To track existing state too, load your [account](/hyperliquid/api-reference/websocket/account#load-your-account)
+    or [maker](/hyperliquid/api-reference/websocket/maker#load-your-maker) first.
+  </Step>
   <Step title="Connect">
     Open the socket with the `totalis.realtime.v2` subprotocol and `Authorization: Bearer <key>` on the
     upgrade. A browser cannot set that header. It sends a second subprotocol instead,
@@ -33,22 +37,18 @@ you resume from after a drop.
     wallet session token.
   </Step>
   <Step title="Subscribe">
-    Send one `subscribe` frame. Include your saved `cursor` if you have one. The server answers with
-    `subscriptionResponse`, whose `resume` says what follows.
-  </Step>
-  <Step title="Load the snapshot">
-    On `SNAPSHOT` or `RESET`, a `snapshot` frame carries your open RFQs, quotes, acceptances and
-    operations, and the cursor they match. Replace your local state with it. Balances, positions and
-    maker capital are not in the snapshot: read them over HTTP now.
+    Send one [subscribe frame](/hyperliquid/api-reference/websocket/connection#subscribe) with
+    the earliest `stream.cursor` from your pages in `subscription.cursor`. The server replies
+    with `subscriptionResponse` and `resume: "REPLAY"`.
   </Step>
   <Step title="Apply events">
-    Each `event` frame is one committed change. Apply it, then save its `cursor`. Delivery is at
-    least once, so skip any event whose `cursor.sequence` is not above the one you saved.
+    Apply each change once, even if it appears in both an HTTP read and the replay.
+    Save the event's cursor with the state you updated. Use [publication checkpoints](/hyperliquid/api-reference/websocket/connection#apply-events)
+    to tell when you've caught up.
   </Step>
   <Step title="Resume">
-    After a drop, reconnect and subscribe with your saved cursor. On `REPLAY` you get only the
-    events you missed. Resuming with an API key needs the `replay:read` scope. Without it, every
-    reconnect closes with `SUBSCRIPTION_DENIED`, including the SDK's automatic one.
+    After a drop, subscribe with your last saved cursor. If no event has arrived yet, reuse
+    your starting cursor. On `reset`, reload over HTTP and subscribe with the earliest new `stream.cursor`.
   </Step>
 </Steps>
 
@@ -87,79 +87,48 @@ Every close the server sends carries an error code as its reason, and the code's
 | Frame or close | Do |
 | --- | --- |
 | `drain` frame | Open a new connection and resume from your cursor. The server closes the old one by `deadline`. |
-| `reset` frame, then `CURSOR_RESET` | Discard local state. Reconnect without a cursor and load the fresh snapshot. |
+| `reset` frame, then `CURSOR_RESET` | Reload the lists and subscribe with the earliest new `stream.cursor`. |
 | `SLOW_CONSUMER` | You fell behind. Reconnect with backoff and resume. Apply events off the socket's read loop. |
-| `CONNECTION_DRAIN`, `SOURCE_UNAVAILABLE`, `DEPENDENCY_STALE`, `SNAPSHOT_TOO_LARGE` | Reconnect with backoff and resume. |
+| `CONNECTION_DRAIN`, `SOURCE_UNAVAILABLE`, `DEPENDENCY_STALE` | Reconnect with backoff and resume. |
 | `SUBPROTOCOL_REQUIRED` | Stop. Open the socket with the `totalis.realtime.v2` subprotocol. |
-| `SUBSCRIPTION_DENIED`, `AUTHORIZATION_REVOKED`, `INVALID_SUBSCRIPTION` | Stop. Fix the key, its scopes or the subscribe frame. |
+| `INVALID_SUBSCRIPTION` | Check that `subscription.cursor` is the full cursor object and remove `snapshot: true`. |
+| `SUBSCRIPTION_DENIED`, `AUTHORIZATION_REVOKED` | Check your key and its scopes. |
 | `STREAM_REPLACED` | Stop. A newer stream for this wallet session replaced it. Reconnecting replaces your oldest stream. |
 | No reason (the network dropped) | Reconnect with backoff and resume. |
 
-The replay window and the heartbeat interval are on [Limits](/hyperliquid/limits-and-fees). A cursor
-older than the window resumes as `RESET`. The stream is the only replay: there is no HTTP event log.
+The [replay window](/hyperliquid/limits-and-fees#websocket-and-keys) limits how far back you can resume.
 
 ## Example
 
-A Node client that resumes, dedupes and reconnects, using the [`ws`](https://www.npmjs.com/package/ws) package
-(it can set the `Authorization` header). The [TypeScript SDK](/hyperliquid/sdk/streams) wraps all of this in
-`TotalisStream`.
+To watch new account events in Node, install [`ws`](https://www.npmjs.com/package/ws) and set
+`TOTALIS_API_KEY` to a key with `account:stream`. The HTTP request is public. Send your key only
+when opening the socket.
 
 ```javascript
 import WebSocket from "ws";
 
-const STOP = new Set(["SUBSCRIPTION_DENIED", "AUTHORIZATION_REVOKED", "INVALID_SUBSCRIPTION", "SUBPROTOCOL_REQUIRED"]);
-let cursor = loadCursor(); // your last applied cursor, or undefined
-let attempt = 0;
+const response = await fetch("https://hip4-api.totalis.trade/v1/rfqs?limit=1");
+if (!response.ok) throw new Error(`List RFQs: ${response.status}`);
+const { stream } = await response.json();
 
-function connect() {
-  const ws = new WebSocket("wss://hip4-ws.totalis.trade/v1/stream", "totalis.realtime.v2", {
-    headers: { Authorization: `Bearer ${process.env.TOTALIS_API_KEY}` },
-  });
-  let replaced = false;
-  let stable;
-
-  ws.on("open", () => {
-    // A maker sends { kind: "maker", maker_id: "7" }
-    ws.send(JSON.stringify({ method: "subscribe", subscription: { kind: "account", ...(cursor && { cursor }) } }));
-  });
-
-  ws.on("message", (raw) => {
-    const { channel, data } = JSON.parse(raw);
-    if (channel === "subscriptionResponse") stable = setTimeout(() => (attempt = 0), 60_000); // reset backoff once it holds
-    if (channel === "snapshot") {
-      replaceState(data.resources); // then page each class listed in data.truncated
-      saveCursor((cursor = data.cursor));
-      readBalancesAndPositions();
-    }
-    if (channel === "event") {
-      if (cursor && BigInt(data.cursor.sequence) <= BigInt(cursor.sequence)) return; // already applied
-      apply(data.event_type, data.payload); // ignore event types you do not know
-      saveCursor((cursor = data.cursor));
-    }
-    if (channel === "reset") cursor = undefined;
-    if (channel === "drain") {
-      replaced = true;
-      connect(); // the new socket resumes from cursor; the server closes this one
-    }
-  });
-
-  ws.on("error", (error) => console.warn(`stream error: ${error.message}`)); // close follows
-
-  ws.on("close", (_code, reason) => {
-    clearTimeout(stable);
-    const code = reason.toString();
-    if (STOP.has(code)) return console.error(`stream stopped: ${code}`); // fix the key or the frame
-    if (code === "CURSOR_RESET") cursor = undefined;
-    if (replaced) return;
-    setTimeout(connect, Math.min(30_000, 500 * 2 ** attempt++));
-  });
-}
-
-connect();
+const ws = new WebSocket("wss://hip4-ws.totalis.trade/v1/stream", "totalis.realtime.v2", {
+  headers: { Authorization: `Bearer ${process.env.TOTALIS_API_KEY}` },
+});
+ws.on("open", () => {
+  const subscription = { kind: "account", cursor: stream.cursor };
+  ws.send(JSON.stringify({ method: "subscribe", subscription }));
+});
+ws.on("message", (raw) => {
+  const { channel, data } = JSON.parse(raw);
+  if (channel === "subscriptionResponse") console.log(data.resume);
+  if (channel === "event") console.log(data.event_type, data.cursor);
+});
+ws.on("error", (error) => console.error(error.message));
+ws.on("close", (code, reason) => console.log(code, reason.toString()));
 ```
 
-Save the cursor where it survives a restart, in the same transaction as the state you applied, so
-the two never disagree.
+This prints `REPLAY`, then each new event type and cursor until the socket closes.
+For automatic reconnects and state recovery, use the [TypeScript SDK](/hyperliquid/sdk/streams).
 
 ## Socket or reads
 
@@ -167,7 +136,7 @@ the two never disagree.
 | --- | --- |
 | React to quotes, acceptances and fills within the deadline | The socket |
 | Balances, positions and maker capital | HTTP reads, on connect and on each event that names them |
-| Backfill after more than the replay window | HTTP reads. The socket resumes as `RESET` with a fresh snapshot. |
+| Recover after the replay window | Load current state over HTTP, then subscribe with the new cursor. |
 | History: past positions, activity, operations | [List positions](/hyperliquid/api-reference/positions/list-positions), [List activity](/hyperliquid/api-reference/account/list-activity), [List operations](/hyperliquid/api-reference/account/list-operations) |
 
 <CardGroup cols={2}>
@@ -175,10 +144,10 @@ the two never disagree.
     Every frame, the subscribe response and the resume rules.
   </Card>
   <Card title="Account channel" icon="user" href="/hyperliquid/api-reference/websocket/account">
-    Every taker event and snapshot class.
+    Account reads and taker events.
   </Card>
   <Card title="Maker channel" icon="chart-candlestick" href="/hyperliquid/api-reference/websocket/maker">
-    Every maker event, snapshot class and the scopes each needs.
+    Maker reads, events and the scopes each needs.
   </Card>
   <Card title="Market data" icon="wave-square" href="/hyperliquid/api-reference/websocket/market-data">
     Public reference prices for browsers.

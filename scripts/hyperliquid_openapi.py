@@ -4,9 +4,7 @@
 The source is hip4-backend's public spec (tools/public_openapi.py), which already leaves out the
 app-only routes. This script:
 
-- files every operation under one sidebar group (PAGES), by resource on one axis: Markets,
-  RFQs & Quotes, Positions, Account, Makers, Partners & wallet sign-in, API keys, Deployment and WebSocket. The group becomes the
-  operation's tag;
+- groups operations by resource in PAGES. The sidebar group becomes the operation's tag;
 - titles every page with one pattern, verb + resource ("Create RFQ", "Accept quote"), replacing
   the spec's summary;
 - gives every page a stable URL, /hyperliquid/api-reference/<resource>/<title>, kept by resource so
@@ -48,6 +46,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ("GET /v1/markets", "List markets", "Markets"),
             ("GET /v1/discovery", "List questions", "Markets"),
             ("GET /v1/markets/{outcome_id}", "Get market", "Markets"),
+            ("GET /v1/polymarket/wording", "Get Polymarket wording", "Markets"),
             ("GET /v1/markets/{outcome_id}/trades", "List market trades", "Markets"),
             ("GET /v1/market-display", "Get market display", "Markets"),
             ("GET /v1/market-results", "Get market results", "Markets"),
@@ -81,7 +80,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ],
     ),
     "Account": (
-        "The account a key acts for: identity, balances, activity, operations, withdrawals, deposits and HyperCore exits.",
+        "Your identity, balances, activity, RFQs, quotes, acceptances, operations, withdrawals, deposits and HyperCore exits.",
         [
             ("GET /v1/me", "Get identity", "Account"),
             ("GET /v1/me/balances", "Get balances", "Account"),
@@ -90,9 +89,13 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ("GET /v1/me/pnl", "Get P&L", "Account"),
             ("GET /v1/me/operations", "List operations", "Account"),
             ("GET /v1/me/operations/{operation_id}", "Get operation", "Account"),
+            ("GET /v1/me/rfqs", "List my RFQs", "Account"),
+            ("GET /v1/me/quotes", "List my quotes", "Account"),
+            ("GET /v1/me/acceptances", "List my acceptances", "Account"),
             ("POST /v1/me/withdrawals", "Create withdrawal", "Withdrawals"),
             ("POST /v1/me/run-off-claims", "Create run-off claim", "Withdrawals"),
             ("GET /v1/me/withdrawals/{withdrawal_id}", "Get withdrawal", "Withdrawals"),
+            ("GET /v1/me/withdrawals/by-key/{idempotency_key}", "Get withdrawal by key", "Withdrawals"),
             ("POST /v1/me/deposits", "Create deposit", "Deposits"),
             ("GET /v1/me/wallet-approval", "Get wallet approval", "Deposits"),
             ("POST /v1/me/wallet-approval", "Create wallet approval", "Deposits"),
@@ -148,6 +151,14 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ("GET /v1/makers/{maker_id}/api-keys", "List maker API keys", "API keys"),
             ("DELETE /v1/makers/{maker_id}/api-keys/{key_id}", "Revoke maker API key", "API keys"),
             ("GET /v1/makers/{maker_id}/api-key-capabilities", "List maker API key scopes", "API keys"),
+        ],
+    ),
+    "Campaigns": (
+        "Trading campaigns, standings and shares.",
+        [
+            ("GET /v1/campaigns", "List campaigns", "Campaigns"),
+            ("GET /v1/campaigns/{campaign_id}/shares", "List campaign shares", "Campaigns"),
+            ("GET /v1/campaigns/{campaign_id}", "Get campaign", "Campaigns"),
         ],
     ),
     "Deployment": (
@@ -265,7 +276,10 @@ def title_variants(node) -> None:
     for key in UNIONS:
         members = node.get(key)
         if isinstance(members, list):
-            inline = [member for member in members if isinstance(member, dict) and "$ref" not in member]
+            inline = [
+                member for member in members
+                if isinstance(member, dict) and "$ref" not in member and member.get("type") != "null"
+            ]
             if real_variants(inline):
                 name_variants(inline)
     for value in node.values():
@@ -275,6 +289,10 @@ def title_variants(node) -> None:
 def readable(spec: dict) -> dict:
     """Title the variants of real unions."""
     title_variants(spec)
+    # Generated clients already use these names for the non-null shapes.
+    for model, field, title in (("Chart", "partial", "Start"), ("CoreExit", "credit", "Event id")):
+        variants = spec["components"]["schemas"][model]["properties"][field]["oneOf"]
+        next(member for member in variants if is_object(member))["title"] = title
     for name, title in VARIANT_TITLES.items():
         if name in spec.get("components", {}).get("schemas", {}):
             spec["components"]["schemas"][name]["title"] = title

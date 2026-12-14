@@ -15,13 +15,36 @@ Public market prices use a separate socket: [Market data](/hyperliquid/api-refer
 
 ## Subscribe
 
-Send one frame after the upgrade:
+Every `/v1/stream` subscription needs `subscription.cursor`, including the first one.
+Get it **before** opening the socket.
+
+- **New events only:** call `GET https://hip4-api.totalis.trade/v1/rfqs?limit=1` without an
+  `Authorization` header. Copy `stream.cursor` from the response, even if the list is empty.
+  The [quickstart](/hyperliquid/quickstart#4-request-quotes) does this with `jq` and `wscat`.
+- **Existing state and new events:** load your [account](/hyperliquid/api-reference/websocket/account#load-your-account)
+  or [maker](/hyperliquid/api-reference/websocket/maker#load-your-maker) over HTTP first.
+  Use the earliest `stream.cursor` across the pages you read.
+- **Reconnect:** use the cursor of the last event you applied.
+
+Send one frame within 10 seconds of connecting. Replace the example cursor with the entire object
+you read. Keep `sequence` as a string. `next_cursor` is only for paging an HTTP list.
 
 ```json
-{ "method": "subscribe", "subscription": { "kind": "account" } }
+{
+  "method": "subscribe",
+  "subscription": {
+    "kind": "account",
+    "cursor": {
+      "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60",
+      "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61",
+      "sequence": "184240"
+    }
+  }
+}
 ```
 
-Response:
+The server acknowledges your cursor with `REPLAY`, sends the events after it, then continues live.
+There is no opening snapshot.
 
 ```json
 {
@@ -32,7 +55,7 @@ Response:
     "connection_id": "0199a1c8-7f01-7d10-9a2b-3c4d5e6f7081",
     "server_time": "2026-09-26T20:00:00.412Z",
     "heartbeat_interval_ms": 15000,
-    "resume": "SNAPSHOT",
+    "resume": "REPLAY",
     "cursor": {
       "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60",
       "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61",
@@ -42,8 +65,9 @@ Response:
 }
 ```
 
-Send it within 10 seconds. A first frame that is late, malformed or has unknown fields closes with `INVALID_SUBSCRIPTION`. A subscription your key may not use
-closes with `SUBSCRIPTION_DENIED`. There is no unsubscribe: close the socket.
+`1008 INVALID_SUBSCRIPTION` on connect? Check for a missing `subscription.cursor` or
+`snapshot: true`. A late first frame, malformed JSON or unknown fields can also cause this.
+`SUBSCRIPTION_DENIED` means your key cannot use that subscription.
 
 ## Frames
 
@@ -52,11 +76,10 @@ Every server frame is `{ "channel": ..., "data": ... }`.
 | `channel` | When | `data` |
 | --- | --- | --- |
 | `subscriptionResponse` | Once, after your subscribe | Your subscription, `connection_id`, `server_time`, `heartbeat_interval_ms`, `resume`, `cursor`, and `account_reads` when you set it |
-| `snapshot` | After the response, when `resume` is `SNAPSHOT` or `RESET` | `cursor`, `resources`, and `truncated` when a class was cut short |
 | `event` | Each committed change, in order | `cursor`, `event_id`, `event_type`, `occurred_at`, `payload` |
 | `publication` | Each heartbeat, with `publication_freshness` | `cursor`, `source_cut_at`, `server_time`, or `null` when coverage is unknown. Treat `null` as not fresh. |
 | `readInvalidated` | With `account_reads`, when an account read changed | The `resources` to read again |
-| `marketRefresh` | After the snapshot, and when the market catalog changes | `catalog_generation`, `resource: "/v1/markets"` |
+| `marketRefresh` | After `subscriptionResponse` and when the market catalog changes | `catalog_generation`, `resource: "/v1/markets"` |
 | `drain` | The server is restarting | `deadline`, `retry_after_ms` |
 | `reset` | Right before a close with `CURSOR_RESET` | None |
 
@@ -81,48 +104,28 @@ Every server frame is `{ "channel": ..., "data": ... }`.
 
 `event_type` selects the shape of `payload`. Ignore event types you do not recognize.
 
-## Snapshot
-
-The snapshot is your current state and the cursor it matches. Replace your local state with it, then
-apply events after that cursor. A class cut short is listed in `truncated` with the route that pages
-the rest:
-
-```json
-{ "resource": "acceptances", "href": "/v1/makers/7/acceptances" }
-```
-
-Read the rest from that route, starting at its first page. An `href` with a `{placeholder}` is per resource: fill it in for each item. Balances, positions and maker capital are not snapshot
-classes: read them over HTTP when you connect, and again on their events.
-
 ## Apply events
 
-- Delivery is at least once. Skip an event whose `event_id` you have seen, or whose
-  `cursor.sequence` is not above yours.
-- Apply events in `sequence` order. Sequences skip numbers; a skipped number is not a gap.
-- Save the event's `cursor` after you apply it.
+Use the lowest numeric `sequence` across your HTTP pages. If their `stream_id` or `generation_id`
+differs, reload the pages. A later page can already include a change that the stream replays.
+Merge by resource ID so you don't count it twice.
+
+Delivery is at least once. Apply events in order and save each `cursor` with the state it produced.
+Skip an `event_id` you've already applied. Within the same stream and generation, also skip events
+whose numeric `cursor.sequence` is at or below your saved sequence. Gaps are normal.
+
+With `publication_freshness: true`, wait for a `publication` with `source_cut_at` at or after the
+latest `stream.read_at` from your pages before treating the stream as caught up.
 
 ## Resume
 
-Send your last applied cursor. Resuming needs `replay:read`.
+Reconnect with the same subscription and your last applied cursor. If you haven't received an event
+yet, reuse your starting cursor. `account:stream` is enough for your own account. Maker keys and
+account keys using `open_rfqs` also need `replay:read`.
 
-```json
-{
-  "method": "subscribe",
-  "subscription": {
-    "kind": "account",
-    "cursor": { "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60", "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61", "sequence": "184241" }
-  }
-}
-```
-
-| `resume` | Do |
-| --- | --- |
-| `REPLAY` | Apply the events that follow, in order. |
-| `SNAPSHOT` | You sent no cursor. Apply the snapshot that follows. |
-| `RESET` | Your cursor is too old, ahead, or from another generation. Discard local state and apply the snapshot that follows. |
-
-The stream is the only replay; there is no HTTP event log. The replay window is on
-[Limits](/hyperliquid/limits-and-fees).
+A cursor outside the [replay window](/hyperliquid/limits-and-fees#websocket-and-keys), ahead of
+the stream or from another generation triggers `reset` and a `CURSOR_RESET` close. Reload your
+state over HTTP and [subscribe](#subscribe) with the new cursor. There is no HTTP event log.
 
 ## Heartbeats, drain and reset
 
@@ -132,15 +135,14 @@ The stream is the only replay; there is no HTTP event log. The replay window is 
   cursor. Give up the same way on a connect whose `subscriptionResponse` doesn't arrive. The SDK does both.
 - On `drain`, open a new connection, resume from your cursor, then close the old one. The server
   closes it with `CONNECTION_DRAIN` by `deadline`.
-- On `reset`, discard local state and reconnect without a cursor.
 
 Every close carries a code from [Errors](/hyperliquid/errors#codes) as its reason. Its `retry` says what
 to do:
 
 | `retry` | Do | Codes |
 | --- | --- | --- |
-| `BACKOFF` | Reconnect with backoff and resume from your cursor. | `SLOW_CONSUMER`, `CONNECTION_DRAIN`, `SOURCE_UNAVAILABLE`, `DEPENDENCY_STALE`, `SNAPSHOT_TOO_LARGE` |
-| `REFRESH` | Reconnect without a cursor and apply the fresh snapshot. | `CURSOR_RESET` |
+| `BACKOFF` | Reconnect with backoff and resume from your cursor. | `SLOW_CONSUMER`, `CONNECTION_DRAIN`, `SOURCE_UNAVAILABLE`, `DEPENDENCY_STALE` |
+| `REFRESH` | Reload over HTTP and subscribe with the new cursor. | `CURSOR_RESET` |
 | `NEVER` | Stop. | `SUBSCRIPTION_DENIED`, `AUTHORIZATION_REVOKED`, `INVALID_SUBSCRIPTION`, `SUBPROTOCOL_REQUIRED`, `STREAM_REPLACED` |
 
 An account holds at most 4 open streams. With an API key, a fifth is refused with `429` and `Retry-After`. A wallet

@@ -4,25 +4,46 @@ icon: 'user'
 description: 'The account subscription: your RFQs, the quotes on them, your acceptances, operations, positions, balances and withdrawals.'
 ---
 
-Needs a key for your account with `account:stream`. Connecting and resuming are on
-[Connection](/hyperliquid/api-reference/websocket/connection).
+Use a key with `account:stream` to follow your own events. You don't need `replay:read` for that.
 
 ## Subscribe
+
+For new events only, call `GET https://hip4-api.totalis.trade/v1/rfqs?limit=1` without a key.
+Replace the example `cursor` below with the response's `stream.cursor`. If you need existing
+RFQs or quotes too, [load your account](#load-your-account) instead.
 
 ```json
 {
   "method": "subscribe",
-  "subscription": { "kind": "account", "publication_freshness": true }
+  "subscription": {
+    "kind": "account",
+    "cursor": { "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60", "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61", "sequence": "184240" },
+    "publication_freshness": true
+  }
 }
 ```
 
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `kind` | Yes | `account`: the account your key acts for. |
-| `cursor` | No | Your last applied cursor. Needs `replay:read`. |
-| `open_rfqs` | No | `true` for every open RFQ, not only yours. Needs `rfq:read`. |
+| `cursor` | Yes | The full `stream.cursor` object on first connect, then your [last applied cursor](/hyperliquid/api-reference/websocket/connection#resume). |
+| `open_rfqs` | No | `true` to include other accounts' open entry RFQs. Needs `rfq:read` and `replay:read`. |
 | `account_reads` | No | `true` for `readInvalidated` frames. |
-| `publication_freshness` | No | `true` for a 1 second heartbeat and `publication` checkpoints. If the snapshot would cut short `rfqs`, `quotes` or `open_rfqs`, the stream closes with `SNAPSHOT_TOO_LARGE` instead. |
+| `publication_freshness` | No | `true` for a 1 second heartbeat and `publication` checkpoints. |
+
+## Load your account
+
+Before connecting, read every page of the lists you track. Use the earliest `stream.cursor`
+across those pages to [subscribe and apply events](/hyperliquid/api-reference/websocket/connection#apply-events).
+Repeat after `CURSOR_RESET`.
+
+| What you need | Read | Scope |
+| --- | --- | --- |
+| Your open RFQs | [List my RFQs](/hyperliquid/api-reference/account/list-my-rfqs) | `rfq:read` |
+| Best live quote on each RFQ | [List my quotes](/hyperliquid/api-reference/account/list-my-quotes) | `quote:read` |
+| Acceptances waiting for makers | [List my acceptances](/hyperliquid/api-reference/account/list-my-acceptances) | `quote:read` |
+| Operations | [List operations](/hyperliquid/api-reference/account/list-operations) | `account:read` |
+| Open RFQs with `open_rfqs: true` | [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) | Public without a key, `rfq:read` with a key |
 
 ## Event
 
@@ -71,23 +92,3 @@ Needs a key for your account with `account:stream`. Connecting and resuming are 
 | `WALLET_FUNDING_UPDATED` | An acceptance's wallet funding changed | `acceptance_id`, `status`, `updated_at` |
 | `WITHDRAWAL_UPDATED` | A withdrawal changed | The withdrawal, as [Get withdrawal](/hyperliquid/api-reference/withdrawals/get-withdrawal) |
 | `CORE_EXIT_UPDATED` | A HyperCore exit changed | `exit_id`, `status`, `updated_at` |
-
-## Snapshot
-
-```json
-{
-  "channel": "snapshot",
-  "data": {
-    "cursor": { "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60", "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61", "sequence": "184240" },
-    "resources": { "rfqs": [], "quotes": [], "acceptances": [], "operations": [] }
-  }
-}
-```
-
-| Class | Holds | Pages the rest when `truncated` |
-| --- | --- | --- |
-| `rfqs` | Your open RFQs | [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs): every open RFQ, so keep those whose `taker` is yours |
-| `quotes` | Live quotes on your open RFQs | [List quotes](/hyperliquid/api-reference/quotes/list-quotes), per RFQ |
-| `acceptances` | Your acceptances in `PENDING_CONFIRM` | [Get acceptance](/hyperliquid/api-reference/quotes/get-acceptance), per quote |
-| `operations` | Your operations still in progress | [List operations](/hyperliquid/api-reference/account/list-operations) |
-| `open_rfqs` | Every open RFQ, with `open_rfqs: true` | [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) |
