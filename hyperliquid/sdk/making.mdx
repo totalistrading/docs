@@ -5,10 +5,14 @@ description: 'Run a maker bot with createMaker: quote entries, bid on cash-outs,
 ---
 
 `createMaker` runs a maker: it delivers every open RFQ, publishes the one price you send per RFQ, and confirms each
-accept of a price you published. The SDK never broadcasts a vault transaction: the maker wallet sends those itself
-and pays the gas in HYPE. Set up your maker first ([Market making](/hyperliquid/guides/market-making#set-up)).
+accept of a price you published. [Set up the maker](/hyperliquid/guides/market-making#set-up) first.
 
 ## A minimal bot
+
+Use the maker's quoting API key and its current **quote signer**. In these bot examples, `TOTALIS_WALLET_KEY`
+is the signer's key. In the one-wallet setup, the controller signs fills too. For a hosted bot,
+[register a separate signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer) and keep the
+controller key off the server.
 
 ```ts
 import { createMaker, type CashoutPosition, type CashoutRfq } from "@totalis/hip4-client/maker";
@@ -80,7 +84,7 @@ after a reset and when it resumes from a cursor. This read needs `quote:read`.
 ### `bid(rfq, { price, legState })`
 
 Publishes your price on a cash-out RFQ and returns `{ quoteId }`. On a position you back it is a sell-back, paid
-from your maker vault. On another maker's position it is a transfer, paid from your wallet's own vault balance,
+from your maker vault. On another maker's position it is a transfer, paid from the quote signer's own vault balance,
 which must cover it: fund it with `buyer()` ([Manage collateral](#manage-collateral)). The SDK confirms and signs
 either kind. The RFQ and the sale's terms are on [Cash-outs](/hyperliquid/guides/market-making#cash-outs).
 
@@ -186,8 +190,8 @@ answer.
 
 | Function | Does |
 | --- | --- |
-| `controller()` | Builds vault transactions: `approveUsdc`, `deposit`, `withdraw`, `resetDiscount`. Any wallet can fund a deposit (`approveUsdc`, `deposit`); the maker wallet sends the rest. |
-| `buyer()` | Builds transactions for your wallet's own vault balance, which pays for positions you buy by transfer: `approveUsdc` and `deposit` (`depositUser`), sent by any funding wallet, and `withdraw`, sent by your wallet. `buyerTransactions(deployment, wallet.address)` builds the same without a maker. |
+| `await maker.controller()` | Builds `approveUsdc` and `deposit` for any funding wallet. The controller sends `withdraw`, `resetDiscount` and `setQuoteSigner(signerAddress)`. |
+| `await maker.buyer()` | Builds `approveUsdc` and `deposit` for any wallet funding the quote signer's own vault balance, and `withdraw` for the signer. `buyerTransactions(deployment, signerAddress)` builds the same calls without a maker key. |
 | `reduceCollateral({ signTransaction })` | Runs a [collateral reduction](/hyperliquid/guides/collateral#reduce-collateral) end to end |
 
 `reduceCollateral` needs a key with the maker collateral scopes. It requests the reduction, follows it, and returns
@@ -198,23 +202,24 @@ Without it, sign `job.transaction` yourself and send it to
 
 ## Onboard headless
 
-A maker onboards and manages its keys from a wallet session, with no browser. `examples/onboard.mjs` in the package
-runs every step below, and resumes if you rerun it. Sign in with your Totalis account's exported wallet and the
-Totalis app's origin ([Sign in with a wallet](/hyperliquid/sdk/wallets#sign-in-with-a-wallet)). A
-[partner-admitted wallet](/hyperliquid/guides/market-making#partner-admitted-wallet) signs in with its partner's
-registered origin instead.
+`examples/onboard.mjs` uses **one wallet** for setup and trading. For a separate signer, run the steps below
+with the controller, then run [the bot](#a-minimal-bot) with the signer. The SDK builds vault transactions.
+The sending wallet broadcasts them and pays gas in HYPE.
 
 ### Open the maker
 
 | Function | Does |
 | --- | --- |
-| `openMakerVaultTransaction(deployment, address)` | The transaction that opens a maker for the wallet at `address`. Send it from that wallet, your account's wallet. |
+| `openMakerVaultTransaction(deployment, controllerAddress, signerAddress)` | Send from the controller to open a maker. Omit `signerAddress` to use the controller as the signer. |
+| `controllerTransactions(deployment, makerId, controllerAddress).setQuoteSigner(signerAddress)` | Send from the controller to [change or disable the signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer) on an existing maker. |
 | `makerReadiness(client)` | Reads and admits the account's maker (`GET` and `POST /v1/me/maker`), answering `NOT_INDEXED` until its open transaction is indexed |
 | `waitForMaker(client)` | Polls `makerReadiness` until the maker is ready |
 
-Both take a client signed in as the account (a wallet session), not a maker key.
+`makerReadiness` and `waitForMaker` take a client [signed in as the controller](/hyperliquid/sdk/wallets#sign-in-with-a-wallet).
 
 ### Issue the maker's keys
+
+`wallet` is the controller. Use the same `origin` you signed in from. In a browser, the browser sends `Origin` for you.
 
 ```ts
 import { COLLATERAL_SCOPES, createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
@@ -222,7 +227,7 @@ import { toTotalisSigner } from "@totalis/hip4-client/signer";
 
 const keys = createApiKeyClient("production", {
   accessToken: session.access_token,
-  headers: { Origin: "https://app.totalis.trade" },
+  headers: { Origin: origin },
 });
 const owner = toTotalisSigner(wallet);
 
@@ -242,7 +247,7 @@ const collateral = await issueApiKey(keys, owner, {
 
 | Function | Does |
 | --- | --- |
-| `issueApiKey(keys, owner, { maker, label, preset or scopes, expires_in_days })` | Asks for the maker's key challenge, checks it grants exactly the preset's or the listed scopes, has the maker wallet sign it, and creates the key. The secret is returned once. |
+| `issueApiKey(keys, owner, { maker, label, preset or scopes, expires_in_days })` | Asks for the maker's key challenge, checks it grants exactly the preset's or the listed scopes, has the controller sign it, and creates the key. The secret is returned once. |
 | `rotateApiKey(keys, owner, keyId, { maker, overlap_seconds })` | Replaces a key the same way. The old key keeps working for the overlap. |
 | `listApiKeys(keys, { maker })` | Every key of the maker, oldest first, revoked and expired ones included |
 | `revokeApiKey(keys, keyId, { maker })` | Revokes a key at once. No signature. |

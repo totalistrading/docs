@@ -7,9 +7,9 @@ description: 'Quote every RFQ, confirm accepted quotes before the deadline, back
 Any Totalis account can make markets. Your bot quotes the RFQs you want, confirms the fills takers accept, and
 backs them from your maker vault. You earn the difference between what you quote and what the outcomes are worth.
 
-You need a maker account opened from your Totalis wallet, USDC in its maker vault, a little HYPE for gas, a maker
-key, and a bot that holds the [maker channel](/hyperliquid/api-reference/websocket/maker) open. To have an AI
-assistant write the bot, start from [Build a maker bot with AI](/hyperliquid/guides/build-with-ai).
+You can run a bot for someone else without their private key. They keep control of maker vault withdrawals and
+[authorize a separate quote signer](#use-a-separate-quote-signer) for your bot. If you run your own bot,
+one wallet can do both jobs.
 
 <img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-market-maker-light.png" alt="An RFQ arrives, the maker quotes a payout, signs a confirm when the taker accepts, backs the position, and the position settles" />
 <img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-market-maker-dark.png" alt="An RFQ arrives, the maker quotes a payout, signs a confirm when the taker accepts, backs the position, and the position settles" />
@@ -66,22 +66,93 @@ Every keyed route takes your quoting key, except Lower your collateral, which ta
 | Read your quotes and their outcomes | [`GET /v1/makers/{maker_id}/quote-history`](/hyperliquid/api-reference/makers/list-quote-history) |
 | Lower your collateral | [`POST /v1/makers/{maker_id}/collateral-reductions`](/hyperliquid/guides/collateral#reduce-collateral) |
 
-Every write runs headless through the [SDK](/hyperliquid/sdk/making) or the API:
-
-| Credential | Signs or authenticates |
-| --- | --- |
-| Your wallet key | Sign-in, key approvals, every vault transaction, and the signature in every confirm |
-| Your quoting key (`ttk_`) | Quotes, cancels, confirms and maker reads |
-| Your collateral key (`ttk_`) | Collateral reductions and their self-funded transaction |
-
-[/mm](https://app.totalis.trade/mm) is read-only, with no buttons that act. It shows your maker's onboarding
-state, balances, keys, positions, quotes and performance. A bot reads the same facts from the routes above
-([Maker routes](/hyperliquid/authentication#maker-routes)).
+[/mm](https://app.totalis.trade/mm) shows your maker's onboarding state, balances, keys, positions, quotes and
+performance. Use the [SDK](/hyperliquid/sdk/making) or API to trade and manage the maker.
 
 ## Set up
 
-You sign up once in a browser. Everything after that runs headless. To keep the wallet key on your server
-from the start, open the maker from [a wallet your server holds](#a-wallet-your-server-holds) instead.
+You need USDC for collateral and HYPE for gas on HyperEVM. The wallet that opens the maker becomes its
+**controller**. By default it also signs fills.
+
+| Credential | Signs or authenticates |
+| --- | --- |
+| Controller | Signs in, approves maker API keys, sets the quote signer and withdraws maker collateral |
+| Quote signer | Signs each fill when the bot confirms an accepted quote |
+| Quoting API key (`ttk_`) | Authenticates maker reads, quotes, cancels and confirms. It cannot sign a fill. |
+| Collateral API key (`ttk_`, optional) | Requests [collateral reductions](/hyperliquid/guides/collateral#reduce-collateral) and submits the signed transaction |
+
+- **One wallet:** start with a [Totalis app account](#in-a-browser-once) or
+  [a wallet your server holds](#a-wallet-your-server-holds).
+- **Separate wallets:** keep the controller off the bot. Use the steps below for your own bot or a hosted one.
+
+### Use a separate quote signer
+
+Create a fresh signing key per maker on the bot server. Only its public address, `signerAddress`, goes to
+the controller. A Hyperliquid API wallet approval covers HyperCore orders. A [vault agent](/hyperliquid/build/partner-frontend#vault-agents)
+can take quotes. Neither approval lets a bot confirm maker fills.
+
+<Warning>
+For a new maker on a partner site, ask the user to connect a dedicated wallet they control. Once Totalis admits
+the maker, that partner-admitted wallet can still manage the maker but can no longer trade as a personal
+Totalis account. Don't use a wallet with personal positions or vault cash.
+</Warning>
+
+**1. Register the bot from the controller wallet.** [Sign the user in](/hyperliquid/build/partner-frontend#onboard-a-user)
+with your browser `partnerKey` and keep `session` on their device. Use the connected controller as `wallet`
+and set `makerId` to the existing maker ID or `undefined` for a new maker.
+
+If you already run a maker from a Totalis app wallet, do steps 1 and 2 yourself. Use `onSession` from
+[Headless](#headless) as `options` instead. Never send the exported key to the bot provider.
+
+```js
+import { createClient, unwrap } from "@totalis/hip4-client";
+import { controllerTransactions, openMakerVaultTransaction, waitForMaker } from "@totalis/hip4-client/maker";
+import { toTotalisSigner } from "@totalis/hip4-client/signer";
+
+const options = { accessToken: session.access_token, partnerKey };
+const client = createClient("production", options);
+const deployment = unwrap(await client.GET("/v1/deployment"));
+const owner = toTotalisSigner(wallet);
+const controller = await owner.address();
+const call = makerId === undefined
+  ? openMakerVaultTransaction(deployment, controller, signerAddress)
+  : controllerTransactions(deployment, makerId, controller).setQuoteSigner(signerAddress);
+```
+
+Send `call` from the controller on HyperEVM and wait for a successful receipt. The SDK builds the transaction
+but does not send it.
+
+**2. Give the bot a quoting API key.** Still on the device, admit the maker and have the controller approve the key.
+
+```js
+import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
+
+const ready = await waitForMaker(client);
+if (ready.state !== "READY") throw new Error(ready.state);
+const keys = createApiKeyClient("production", options);
+const quoting = await issueApiKey(keys, owner, {
+  maker: ready.makerId, label: "Quoting bot", preset: "MAKER",
+});
+```
+
+Send `ready.makerId` and `quoting.secret` securely to the bot server. Keep `quoting.key.id` to
+[manage the key](#manage-keys). [Fund the maker vault](#fund-and-withdraw) before quoting.
+
+**3. Start the bot.** On the server, wait until [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)
+shows the user's address as `controller` and the bot's address as `signer`. Pass the bot's signing account
+as `signer` to [`createMaker`](/hyperliquid/sdk/making#a-minimal-bot). The bot can now quote and confirm while the user is offline.
+
+**What the bot can spend.** A separate signer cannot withdraw maker collateral or replace itself.
+It can still lose all free collateral through bad fills or buybacks. Keep only the collateral you need.
+
+For a hosted bot, skip [transfer bids](#buy-a-position-another-maker-backs) unless the provider
+intends to buy for its own account. The provider controls the signer's balance, any positions it buys by
+transfer and their payouts. Only the signer can withdraw that balance. Changing signers does not move it.
+
+**To disconnect a bot**, have the controller call `setQuoteSigner` with a fresh signer to replace the bot
+or the zero address to disable quoting. Also [revoke the bot's API key](#manage-keys). Changing the signer leaves the API key
+active, and revoking the API key leaves the signer in place. Never reuse a retired signer: its unexpired,
+unused signatures could become valid again.
 
 ### In a browser, once
 
@@ -91,8 +162,8 @@ from the start, open the maker from [a wallet your server holds](#a-wallet-your-
     account gets a wallet embedded in the app: that wallet is your maker wallet.
   </Step>
   <Step title="Export the wallet key">
-    In Account, under Private key, choose **Export private key**. Keep it only where your bot runs, as
-    `TOTALIS_WALLET_KEY`.
+    For the one-wallet example, choose **Export private key** under Account, Private key.
+    Keep `TOTALIS_WALLET_KEY` on your own machine. Never give it to a bot provider.
   </Step>
 </Steps>
 
@@ -102,7 +173,7 @@ The wallet key controls your maker's funds. Anyone who has it can withdraw them.
 
 ### Headless
 
-Once your wallet is funded (step 2), `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) runs
+For the one-wallet setup, fund your wallet (step 2). Then `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) runs
 the rest: it signs in, opens and admits your maker, issues the quoting key (not the collateral key), makes the first
 deposit and starts a bot. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Rerun it with that set
 to resume. Each step skips what is done, and it deposits only while the maker vault is empty.
@@ -117,8 +188,9 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
 
 <Steps>
   <Step title="Sign in">
-    Sign in with the wallet key and the Totalis app's origin, `https://app.totalis.trade`. Send the same origin
-    as the `Origin` header with every request on the session.
+    Sign in with the controller. This example uses an exported wallet and the Totalis app's origin.
+    For a hosted bot, use the [partner wallet session](/hyperliquid/build/partner-frontend#onboard-a-user)
+    instead. Send the session's `Origin` with every request.
 
     ```ts
     import { createClient, unwrap } from "@totalis/hip4-client";
@@ -143,7 +215,8 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     sponsored: your wallet pays the gas for every vault transaction.
   </Step>
   <Step title="Open and admit your maker">
-    Send `openMakerVaultTransaction(deployment, wallet.address)` from your wallet. A wallet opens one maker.
+    A wallet opens one maker. To [use a separate signer](#use-a-separate-quote-signer), pass its address as the
+    third argument below. If you already opened the maker, skip `send` and start at `waitForMaker`.
     `waitForMaker` waits until Totalis has indexed it, admits it ([Admit maker](/hyperliquid/api-reference/makers/admit-own-maker))
     and returns its `makerId`.
 
@@ -189,9 +262,9 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     ```
   </Step>
   <Step title="Quote">
-    Run your bot on the quoting key with `createMaker`, signing confirms with your wallet key
-    ([SDK](/hyperliquid/sdk/making)). The rules are in [Quote](#quote), [Confirm](#confirm) and
-    [Cash-outs](#cash-outs).
+    Run [`createMaker`](/hyperliquid/sdk/making) with the quoting API key and the current quote signer.
+    See [Quote](#quote), [Confirm](#confirm) and [Cash-outs](#cash-outs), or
+    [build a maker bot with AI](/hyperliquid/guides/build-with-ai).
   </Step>
 </Steps>
 
@@ -337,7 +410,7 @@ curl https://hip4-api.totalis.trade/v1/quotes/$QUOTE_ID/confirm \
 | `status` | Meaning |
 | --- | --- |
 | `ACCEPTED` | Queued as `operation_id`, not yet on-chain. |
-| `FILLED` | The trade landed. `POSITION_OPENED` follows an entry, and `POSITION_CLOSED` a `sell_back`. After a `transfer`, your wallet owns the position: `POSITION_TRANSFERRED` arrives on your account's stream, not the maker channel. |
+| `FILLED` | The trade landed. `POSITION_OPENED` follows an entry, and `POSITION_CLOSED` a `sell_back`. After a `transfer`, the quote signer owns the position. `POSITION_TRANSFERRED` goes to the buyer's account stream, not the maker channel. |
 | `FAILED` | The trade reverted on-chain, or expired before it was sent. Nothing filled. |
 | `DECLINED`, `TIMED_OUT`, `CANCELLED` | Nothing filled. |
 
@@ -362,8 +435,8 @@ Follow `operation_id` on `OPERATION_UPDATED`, since an `ACCEPTED` fill can still
     | --- | --- | --- |
     | `409 QUOTE_CAPACITY_EXCEEDED` | Your free capital, less your confirmed fills not yet on-chain, does not cover this fill. | Nothing filled. Quote smaller, or add capital. |
     | `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED`, `RFQ_NOT_OPEN` | The quote or the RFQ moved on. | Nothing filled. Drop it. |
-    | `409 STATE_CONFLICT` | The deadline passed, or the trade can no longer open, for example because a leg resolved. For a `transfer`, also when your wallet's vault balance no longer covers the price. | Nothing filled. |
-    | `422 INVALID_SIGNATURE`, `WRONG_AUTHORITY` | The signature is not your maker wallet's, over these exact terms. | Fix the signer, and resend before the deadline. |
+    | `409 STATE_CONFLICT` | The deadline passed, or the trade can no longer open, for example because a leg resolved. For a `transfer`, also when the quote signer's vault balance no longer covers the price. | Nothing filled. |
+    | `422 INVALID_SIGNATURE`, `WRONG_AUTHORITY` | The current quote signer did not sign these exact terms. | Check `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) and the terms before retrying. |
     | `503 DEPENDENCY_STALE` | Totalis cannot check this fill right now. | Resend the same answer before the deadline. |
 
     Every code is on [Errors](/hyperliquid/errors#codes).
@@ -392,11 +465,10 @@ sees only the best bid.
 | You | Your bid is | You pay from | The position |
 | --- | --- | --- | --- |
 | Back the position (`maker_id` is yours) | A sell-back (`SELL_BACK`) | Your maker vault | Closes |
-| Do not back it | A transfer (`TRANSFER`) | Your wallet's own vault balance, not your maker vault | Moves to your wallet. Its original maker still backs it. |
+| Do not back it | A transfer (`TRANSFER`) | The quote signer's own vault balance | Moves to the quote signer. Its original maker still backs it. |
 
-A maker whose wallet is a Totalis app wallet (an exported embedded wallet) receives only the cash-outs of
-positions it backs. A maker run from [a wallet your server holds](#a-wallet-your-server-holds) or a
-[partner-admitted wallet](#partner-admitted-wallet) receives every cash-out.
+If the quote signer is an embedded Totalis app wallet, you receive only the cash-outs of positions you back.
+Otherwise you receive every cash-out. Totalis checks the signer, even when the controller is a different wallet.
 
 You send only the `price`, in atomic USDC, the same call for either kind:
 
@@ -431,21 +503,23 @@ bid takeable until the RFQ closes or you replace or cancel it. The exact terms a
 
 ### Buy a position another maker backs
 
-A transfer buys the position as it stands. You become its owner, and the maker that backs it still owes its
-payout.
+A transfer makes the **quote signer** the buyer. It owns the position and receives its payout.
+Changing signers does not move purchases to the new signer or the controller.
 
-- You pay `price` from your wallet's vault balance, not your maker vault. The owner pays no fee.
-- Your vault balance, less purchases you confirmed that have not landed, must cover `price` when you bid and
+- The signer pays `price` from its own vault balance, not your maker vault. The seller pays no fee.
+- That balance, less purchases you confirmed that have not landed, must cover `price` when you bid and
   when you confirm. Otherwise the bid or the confirm is refused with `409 STATE_CONFLICT`, and nothing fills.
 - A transfer locks none of your maker's collateral.
-- At settlement Totalis claims what the position pays into your vault balance, less the profit fee on the part
+- At settlement Totalis claims what the position pays into the buyer's vault balance, less the profit fee on the part
   above its net stake ([Limits and fees](/hyperliquid/limits-and-fees)). Price on that, not on `payout`.
 - You take on the original maker as your counterparty. A position you buy is a claim on that maker's vault,
   which holds the position's worst case from that maker's collateral.
-- The position belongs to your wallet's account, not your maker. Read it with your account's credentials
-  ([Get position](/hyperliquid/api-reference/positions/get-position)), not your maker key.
+- [Get position](/hyperliquid/api-reference/positions/get-position) needs the buyer's personal account credentials.
+  Registering a quote signer does not give it a personal account. For a fresh signer, a partner can
+  [admit it and sign it in](/hyperliquid/build/partner-frontend#onboard-a-user) before it bids.
+  A maker key cannot read the buyer's positions.
 
-Fund your vault balance before you bid ([Your vault balance](#your-vault-balance)).
+Only fund the [signer's vault balance](#your-vault-balance) if you control that key.
 
 ### Price a cash-out
 
@@ -471,7 +545,7 @@ win, `0` for a loss, or a fraction ([Settlement](/hyperliquid/guides/trading#set
 | Every leg wins | Pay `payout - net stake`. |
 | A leg resolves to a fraction | Pay `effective - net stake` if `effective` is at least the net stake (`WIN`). Otherwise keep `net stake - effective` (`PARTIAL`). |
 | You buy it back | Pay `price - net stake` net ([Cash-outs](#cash-outs)). |
-| You buy another maker's position | Pay `price` from your vault balance. Receive what it pays at settlement, less the profit fee. |
+| You buy another maker's position | The quote signer pays `price` and receives the settlement payout less the profit fee. |
 
 The profit fee comes out of the owner's winnings, and a sell-back's fee out of the owner's proceeds
 ([Cash out](/hyperliquid/guides/trading#cash-out)). Neither comes from your maker vault. When you own a
@@ -489,8 +563,8 @@ has every capital field, how each step moves it, and how to reduce it.
 
 ## Fund and withdraw
 
-Your wallet sends every vault transaction and pays its gas in HYPE. `maker.controller()` builds each one on a
-maker key, or `controllerTransactions(deployment, makerId, wallet.address)` without one.
+Any wallet can deposit. Only the controller can withdraw maker collateral. The sender pays gas in HYPE.
+Use `await maker.controller()` with a maker API key, or `controllerTransactions(deployment, makerId, controllerAddress)` without one.
 
 | Do | Transaction | Then |
 | --- | --- | --- |
@@ -502,15 +576,14 @@ maker key, or `controllerTransactions(deployment, makerId, wallet.address)` with
 
 ### Your vault balance
 
-You pay for [positions you buy](#buy-a-position-another-maker-backs) from your wallet's own vault balance, and their
-payouts land there. It is separate from your maker vault. `maker.buyer()` builds each transaction, or
-`buyerTransactions(deployment, wallet.address)` without a maker key. You send them yourself and pay the gas in
-HYPE: makers are never sponsored.
+The [buyer](#buy-a-position-another-maker-backs) is the quote signer. Its vault balance is separate from the
+maker vault. Use `await maker.buyer()` with that signer, or `buyerTransactions(deployment, signerAddress)`
+without a maker key. The sender pays gas in HYPE.
 
 | Do | Transaction | Sent by |
 | --- | --- | --- |
-| Deposit | `approveUsdc(amount)`, then `deposit(amount)` (the vault's `depositUser`) | Any funding wallet. It credits your wallet's vault balance. |
-| Withdraw | `withdraw(amount, to)` | Your wallet. USDC goes to `to`. |
+| Deposit | `approveUsdc(amount)`, then `deposit(amount)` (the vault's `depositUser`) | Any funding wallet. It credits the signer's vault balance. |
+| Withdraw | `withdraw(amount, to)` | The wallet that owns the balance. USDC goes to `to`. |
 
 ## Liquidity rewards
 
@@ -525,7 +598,7 @@ quotes. Fill points depend on net stake and payout. Cash-out RFQs are ineligible
 
 ## Manage keys
 
-Your wallet manages your maker's keys from a wallet session ([Headless](#headless), step 1). An API key cannot
+The controller manages your maker's API keys ([Headless](#headless), step 1). An API key cannot
 create, rotate or revoke keys. /mm lists them with their status, read-only.
 
 | Do | Needs | API |
@@ -545,33 +618,23 @@ and [Scopes](/hyperliquid/authentication#scopes) the two maker scope sets.
 | Name | What it is | Where to read it |
 | --- | --- | --- |
 | `maker_id` | Your maker's number, a decimal string. It names your maker key's account and your channel. | `waitForMaker`'s `makerId`, or the vault's `makerOf(wallet)` |
-| `controller` | Your maker wallet. It opened the maker, funds, withdraws and approves keys. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
-| `signer` | The same wallet. Its signature confirms your fills. | Get maker capital |
+| `controller` | The wallet that opened the maker. Only it can withdraw maker collateral, approve API keys or change the signer. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
+| `signer` | The controller by default, or a [separate quote signer](#use-a-separate-quote-signer). The zero address disables quoting. | Get maker capital |
 
-Your maker is one wallet: your Totalis account's own wallet. Totalis admits a maker only from that wallet, so your
-bot holds its key: the exported embedded wallet for an app account, your own key for a
-[partner-admitted wallet](#partner-admitted-wallet), or [a wallet your server holds](#a-wallet-your-server-holds).
-Nothing fills without your confirmation signature, so to stop filling, stop confirming.
+You can change the quote signer, but you cannot change the controller:
 
-The vault cannot move a maker to another wallet:
-
-- If the key leaks, withdraw your free USDC at once and email
+- If the controller key leaks, withdraw your free USDC at once and email
   [founders@totalis.trade](mailto:founders@totalis.trade). Then open a new maker from a new account.
-- If the key is lost, the maker's funds cannot be withdrawn.
-- Never call the vault's `setQuoteSigner`. A maker whose signer is not its own wallet stops being served.
+- If you lose the controller key, you cannot withdraw the maker's funds.
 
 ## Other ways to open a maker
 
 ### Partner-admitted wallet
 
-A [partner](/hyperliquid/build/overview) can run its maker from a wallet it admits
-([Onboard a user](/hyperliquid/build/partner-frontend#onboard-a-user)) instead of a Totalis app account. There is no
-browser step: admit the wallet, then follow the [headless steps](#headless), signing in with one of your registered
-origins instead of the Totalis app's. With the example, call its exported `onboard` with that `origin`.
-
-- Use a wallet of its own (a wallet opens one maker).
-- It signs in again whenever it needs a session, to manage its keys.
-- It can buy other makers' positions from its own vault balance ([Cash-outs](#cash-outs)).
+Use a dedicated wallet for the maker. A partner-admitted controller cannot double as a personal trading account.
+[Onboard the user](/hyperliquid/build/partner-frontend#onboard-a-user) from your registered origin.
+For a hosted bot, [use a separate quote signer](#use-a-separate-quote-signer).
+If your server controls its own maker instead, you can call the one-wallet `onboard` example with your `origin`.
 
 ### A wallet your server holds
 
@@ -628,7 +691,7 @@ The link is for good: the maker belongs to your app account from then on.
 | Your API keys | Work | Keep working |
 | Create or rotate a key | The wallet's signature, with or without a session | The wallet's signature alone, with no session |
 | List or revoke a key | From a wallet session | Not available. Keep each key's `id` from its create or rotate response. To end a key, rotate it with `overlap_seconds: 0`. |
-| Vault transactions and confirms | Signed by the wallet | Unchanged |
+| Maker withdrawals and confirms | The controller withdraws. The quote signer confirms. | Unchanged |
 
 ## Compatibility
 
