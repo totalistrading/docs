@@ -16,7 +16,7 @@ import { privateKeyToAccount } from "viem/accounts";
 
 // Your model: what you pay, in atomic USDC, to buy the position at `position.legState`, or undefined to pass.
 // Price a cash-out in the Market making guide has the rules. This placeholder never bids.
-const buyBackPrice = async (_rfq: CashoutRfq, _position: CashoutPosition): Promise<bigint | undefined> => undefined;
+const cashoutPrice = async (_rfq: CashoutRfq, _position: CashoutPosition): Promise<bigint | undefined> => undefined;
 
 const maker = createMaker({
   environment: "production",
@@ -34,7 +34,7 @@ maker.onRfq(
     }
     // CASHOUT: an owner wants to sell. rfq.maker_id is yours for a buy-back; otherwise you would buy another maker's position.
     const position = await maker.readCashoutPosition(rfq); // its ticket and leg state, read on HyperEVM
-    const price = await buyBackPrice(rfq, position);
+    const price = await cashoutPrice(rfq, position);
     if (price !== undefined) await maker.bid(rfq, { price, legState: position.legState });
   },
   (error) => console.error(error),
@@ -48,7 +48,7 @@ process.once("SIGINT", async () => {
 
 The SDK confirms every accept of a price this bot published. The entry price is a placeholder
 ([Price entries](/hyperliquid/guides/market-making#price-entries)). The bot bids on no cash-out until you write
-`buyBackPrice` ([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). `legState` is explained
+`cashoutPrice` ([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). `legState` is explained
 under `bid`, below.
 
 `examples/node-bot.mjs` in the package is a fuller version, and
@@ -97,7 +97,7 @@ import { createMaker, type CashoutPosition, type CashoutRfq } from "@totalis/hip
 import { privateKeyToAccount } from "viem/accounts";
 
 // Your model, as in the minimal bot: atomic USDC, or undefined to pass.
-declare function buyBackPrice(rfq: CashoutRfq, position: CashoutPosition): Promise<bigint | undefined>;
+declare function cashoutPrice(rfq: CashoutRfq, position: CashoutPosition): Promise<bigint | undefined>;
 
 const maker = createMaker({
   environment: "production",
@@ -109,7 +109,7 @@ const maker = createMaker({
 
 async function bidOnCashout(rfq: CashoutRfq) {
   const position = await maker.readCashoutPosition(rfq); // { ticket, legsHash, legState }
-  const price = await buyBackPrice(rfq, position);
+  const price = await cashoutPrice(rfq, position);
   if (price !== undefined) await maker.bid(rfq, { price, legState: position.legState });
 }
 ```
@@ -187,7 +187,7 @@ answer.
 | Function | Does |
 | --- | --- |
 | `controller()` | Builds vault transactions: `approveUsdc`, `deposit`, `withdraw`, `resetDiscount`. Any wallet can fund a deposit (`approveUsdc`, `deposit`); the maker wallet sends the rest. |
-| `buyer()` | Builds transactions for your wallet's own vault balance, which pays for positions you buy by transfer: `approveUsdc` and `deposit` (`depositUser`), sent by any funding wallet, and `withdraw`, sent by your wallet. `buyerTransactions(deployment, wallet)` builds the same without a maker. |
+| `buyer()` | Builds transactions for your wallet's own vault balance, which pays for positions you buy by transfer: `approveUsdc` and `deposit` (`depositUser`), sent by any funding wallet, and `withdraw`, sent by your wallet. `buyerTransactions(deployment, wallet.address)` builds the same without a maker. |
 | `reduceCollateral({ signTransaction })` | Runs a [collateral reduction](/hyperliquid/guides/collateral#reduce-collateral) end to end |
 
 `reduceCollateral` needs a key with the maker collateral scopes. It requests the reduction, follows it, and returns

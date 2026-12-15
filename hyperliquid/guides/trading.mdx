@@ -67,9 +67,9 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
 }
 ```
 
-- Best means the highest payout (for a cash-out, the highest price), the earlier quote on a tie. At the same
-  cash-out price, a sell-back ranks before a transfer. A maker that keeps refusing entry accepts ranks after every
-  other maker.
+- Best means the highest payout (for a cash-out, the highest price). At the same cash-out price, a sell-back
+  ranks before a transfer, whichever came first. Otherwise the earlier quote wins a tie. A maker that keeps
+  refusing entry accepts ranks after every other maker.
 - The first quote waits a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)), so it
   is already the best of what came in.
 - You see one quote at a time, never the other makers' quotes. Every listed quote can be accepted.
@@ -198,8 +198,9 @@ A sell-back looks like this. A transfer carries `signing.transfer` with `seller`
 
 Sign the terms for the bid's `kind`, then accept it like an entry quote. A cash-out never draws your wallet.
 
-On `COMMITTED` the position closes for you, either way: `POSITION_CLOSED`, and the position's `reason` is
-`SELL_BACK` with `cashout_price` and `cashout_fee`. The proceeds land in your vault balance:
+On `COMMITTED` the position closes for you either way. Your stream gets `POSITION_CLOSED`, and your position read
+is `CLOSED` with `reason` `SELL_BACK`, `cashout_price` and `cashout_fee`. After a transfer, the buyer and the maker
+that backs the position get `POSITION_TRANSFERRED` instead. The proceeds land in your vault balance:
 
 - A sell-back pays `price` less the profit fee on the part above the position's `net_stake`,
   `floor((price - net_stake) * fee_bps / 10000)`. There is no fee when `price` is at or below `net_stake`
