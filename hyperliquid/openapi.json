@@ -5581,7 +5581,7 @@
             }
           },
           "409": {
-            "description": "- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.",
+            "description": "`INSUFFICIENT_BALANCE`: an entry `stake` larger than the account's wallet USDC and free vault cash, less pending holds, plus the free HyperCore USDC one accept can bridge from a single source (spot, or a Standard account's perps). `field_violations` names `/stake`, and no maker sees the RFQ. When a balance cannot be read in time, the RFQ opens and the accept checks the cash.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_BALANCE` (retry `REFRESH`): The account's wallet USDC and free vault cash, less what its pending work already holds, together with the free HyperCore USDC one accept can bridge from a single source (spot, or a Standard account's perps), do not cover the entry stake. Nothing was created, and no maker saw the RFQ; fund the account, or ask again for at most what it holds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5598,7 +5598,8 @@
                               "description": "One of the registered codes listed in this response's description.",
                               "enum": [
                                 "IDEMPOTENCY_KEY_REUSED",
-                                "STATE_CONFLICT"
+                                "STATE_CONFLICT",
+                                "INSUFFICIENT_BALANCE"
                               ]
                             },
                             "retry": {
@@ -9933,6 +9934,7 @@
                       "settlement_payout": null,
                       "unclaimed_profit": "0",
                       "cashout_price": null,
+                      "cashout_fee": null,
                       "legs": [
                         {
                           "outcome_id": "1209",
@@ -9970,6 +9972,7 @@
                       "settlement_payout": "120000000",
                       "unclaimed_profit": "70100000",
                       "cashout_price": null,
+                      "cashout_fee": null,
                       "legs": [
                         {
                           "outcome_id": "1180",
@@ -10388,6 +10391,7 @@
                     "settlement_payout": "120000000",
                     "unclaimed_profit": "70100000",
                     "cashout_price": null,
+                    "cashout_fee": null,
                     "legs": [
                       {
                         "outcome_id": "1180",
@@ -11559,9 +11563,10 @@
                           "draw_prize",
                           "pool",
                           "state",
-                          "share_pool"
+                          "share_pool",
+                          "scored_by"
                         ],
-                        "description": "A trading campaign. Each own-money Combo committed from starts_at to before ends_at with at least min_legs legs, at least min_stake staked and, when category is set, a leg in it counts once: it scores its potential payout, win or lose, or what it sold for when cashed out before ends_at, and is one draw entry. Golden Combos and voided Combos (every leg settled at half) never count, nor do the house's own accounts, nor a Combo against a maker whose controller the trader had linked when it committed. Running a maker doesn't stop someone's other Combos from counting. Ranks pay prizes; after the end, draw_winners traders ranked below every prize, never twice, are drawn by entries and each paid draw_prize. Amounts are HyperEVM USDC base units (10^-6).",
+                        "description": "A trading campaign. Each own-money Combo committed from starts_at to before ends_at with at least min_legs legs, at least min_stake staked and, when category is set, a leg in it counts once, win or lose, scored as scored_by says. Golden Combos and voided Combos (every leg settled at half) never count, nor do the house's own accounts, nor a Combo against a maker whose controller the trader had linked when it committed. Running a maker doesn't stop someone's other Combos from counting. Ranks pay prizes; after the end, draw_winners traders ranked below every prize, never twice, are drawn by the weights scored_by names and each paid draw_prize. Amounts are HyperEVM USDC base units (10^-6).",
                         "properties": {
                           "id": {
                             "type": "string",
@@ -11645,6 +11650,10 @@
                               }
                             ],
                             "description": "The share pool: split between the campaign's sharers by share points (getCampaignShares); null when it has none."
+                          },
+                          "scored_by": {
+                            "$ref": "#/components/schemas/CampaignScoredBy",
+                            "description": "What a counted entry scores, and so what the draw weighs: STAKE or PAYOUT."
                           }
                         },
                         "title": "Campaign"
@@ -11673,7 +11682,8 @@
                       "draw_prize": "5000000",
                       "pool": "200000000",
                       "state": "LIVE",
-                      "share_pool": "100000000"
+                      "share_pool": "100000000",
+                      "scored_by": "PAYOUT"
                     }
                   ]
                 }
@@ -12017,7 +12027,8 @@
                         "draw_prize",
                         "pool",
                         "state",
-                        "share_pool"
+                        "share_pool",
+                        "scored_by"
                       ],
                       "description": "The campaign.",
                       "properties": {
@@ -12103,6 +12114,10 @@
                             }
                           ],
                           "description": "The share pool: split between the campaign's sharers by share points (getCampaignShares); null when it has none."
+                        },
+                        "scored_by": {
+                          "$ref": "#/components/schemas/CampaignScoredBy",
+                          "description": "What a counted entry scores, and so what the draw weighs: STAKE or PAYOUT."
                         }
                       }
                     },
@@ -12125,7 +12140,7 @@
                     "entries": {
                       "type": "integer",
                       "minimum": 0,
-                      "description": "Every trader's entries together."
+                      "description": "Every trader's entries (counted trades) together."
                     },
                     "pages": {
                       "type": "integer",
@@ -12184,7 +12199,7 @@
                             "entries": {
                               "type": "integer",
                               "minimum": 0,
-                              "description": "Their draw entries."
+                              "description": "Their counted trades: their draw weight when scored_by is PAYOUT."
                             },
                             "prize": {
                               "oneOf": [
@@ -12230,7 +12245,7 @@
                                       },
                                       "score": {
                                         "$ref": "#/components/schemas/CommonAmount",
-                                        "description": "What it adds to their score: its potential payout before fees, or what it sold for when cashed out before ends_at."
+                                        "description": "What it adds to their score: its stake when scored_by is STAKE; its potential payout before fees, or what it sold for when cashed out before ends_at, when PAYOUT."
                                       }
                                     },
                                     "title": "CampaignCombo"
@@ -12267,7 +12282,7 @@
                             },
                             "block_hash": {
                               "$ref": "#/components/schemas/Bytes32",
-                              "description": "Its hash, the seed. Pick i takes the first 8 bytes of SHA-256(block_hash \":\" i), big-endian, modulo the entries left, and walks the traders still in the draw by participant id."
+                              "description": "Its hash, the seed. Pick i takes the first 8 bytes of SHA-256(block_hash \":\" i), big-endian, modulo the weight left (entries, or the integer square root of score, as scored_by says), and walks the traders still in the draw by participant id."
                             },
                             "drawn_at": {
                               "$ref": "#/components/schemas/CommonTimestamp",
@@ -12368,7 +12383,8 @@
                     "draw_prize": "5000000",
                     "pool": "200000000",
                     "state": "LIVE",
-                    "share_pool": "100000000"
+                    "share_pool": "100000000",
+                    "scored_by": "PAYOUT"
                   },
                   "as_of": "2026-12-03T14:05:00Z",
                   "ranked": 2,
@@ -13275,7 +13291,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The approval and permit nonce; `approved`, `nonce` and `block` are null when HyperEVM could not be read, never 0.",
+            "description": "`approved`, `nonce` and `block` are null if the read fails or the node hasn't seen a permit the venue has already confirmed for this wallet and token. Treat null as unknown, never 0.",
             "headers": {
               "Cache-Control": {
                 "description": "no-store: the approval is read fresh from HyperEVM for each request.",
@@ -29434,7 +29450,7 @@
         "properties": {
           "taker_signature": {
             "$ref": "#/components/schemas/ContractSignature",
-            "description": "Your EIP-712 signature over the quote's `signing` terms: `entry` as `TakerAccept`, or `sell_back` as `SellBack` (its digest is `quote_id`)."
+            "description": "Your EIP-712 signature over the quote's `signing` terms: `entry` as `TakerAccept`, `sell_back` as `SellBack`, or `transfer` as `CashoutTransfer` (its digest is `quote_id`). The owner may sign a cash-out with its vault agent."
           },
           "core_transfer": {
             "$ref": "#/components/schemas/AcceptCoreTransfer",
@@ -29930,7 +29946,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Machine-readable display code, e.g. DEPOSIT, WALLET_VAULT_TRANSFER, MAKER_WITHDRAW_REQUESTED or REORG_REVERSAL; defaults to the kind."
+            "description": "Machine-readable display code, e.g. DEPOSIT, WALLET_VAULT_TRANSFER, MAKER_WITHDRAW_REQUESTED or REORG_REVERSAL; defaults to the kind. In the participant's own session a confirmed DEPOSIT linked to its exact payout can say COMBO_MILESTONE, WEEKLY_RANK, WEEKLY_DRAW, WEEKLY_SHARES or REFERRAL_REWARD. Each paid part of a referral claim remains its own deposit."
           },
           "combo": {
             "oneOf": [
@@ -30344,12 +30360,12 @@
           },
           "score": {
             "$ref": "#/components/schemas/CommonAmount",
-            "description": "Their counted potential payouts."
+            "description": "Their score: their counted stakes, or potential payouts, as the campaign's scored_by says."
           },
           "entries": {
             "type": "integer",
             "minimum": 1,
-            "description": "Their counted Combos, each one draw entry."
+            "description": "Their counted trades: their draw weight when the campaign is scored by PAYOUT."
           },
           "prize": {
             "oneOf": [
@@ -30363,6 +30379,14 @@
             "description": "What the rank pays; null below every prize, where the trader is in the draw."
           }
         }
+      },
+      "CampaignScoredBy": {
+        "type": "string",
+        "enum": [
+          "PAYOUT",
+          "STAKE"
+        ],
+        "description": "What a counted entry scores, and so what the draw weighs. STAKE: what it staked, whatever its quoted payout or a cash-out; each trader's draw weight is the integer square root of their score in base units (10,000 USDC staked weighs 10 times 100 USDC). PAYOUT: its potential payout, or what it sold for when cashed out before ends_at; each counted entry is one draw entry."
       },
       "CancelledQuotes": {
         "type": "object",
@@ -31087,7 +31111,8 @@
           "legs",
           "settlement_kind",
           "settlement_payout",
-          "cashout_price"
+          "cashout_price",
+          "cashout_fee"
         ],
         "properties": {
           "position_id": {
@@ -31152,6 +31177,10 @@
           "cashout_price": {
             "$ref": "#/components/schemas/UnsignedMetric",
             "description": "The price the maker bought the position back at, once sold back by then; null before."
+          },
+          "cashout_fee": {
+            "$ref": "#/components/schemas/UnsignedMetric",
+            "description": "Profit fee withheld from cashout_price: 0 when another maker bought the position. Null when cashout_price is."
           }
         }
       },
@@ -31202,7 +31231,7 @@
               },
               "maker_signature": {
                 "$ref": "#/components/schemas/ContractSignature",
-                "description": "Your quote signer's EIP-712 signature over the accepted terms: `entry` as `Quote`, `sell_back` as `SellBack`. Your capital stays reserved for as long as this signature can execute."
+                "description": "Your quote signer's EIP-712 signature over the accepted terms: `entry` as `Quote`, `sell_back` as `SellBack`, `transfer` as `CashoutTransfer`. Your capital stays reserved for as long as this signature can execute."
               }
             },
             "title": "Confirm"
@@ -31567,13 +31596,13 @@
             "properties": {
               "price": {
                 "$ref": "#/components/schemas/CommonAmount",
-                "description": "What your maker vault pays the owner to close the position, in atomic USDC (6 decimals). The venue fills in every other sell-back term: the RFQ's position, owner and leg_state, a salt and an expiry that outlasts the RFQ, so the bid stays takeable until the RFQ closes or you replace or cancel it. Cash-out RFQs only, from the maker that backs the position."
+                "description": "What you pay the owner for the position, in atomic USDC (6 decimals). From the maker that backs the position it is a sell-back: your maker vault pays and the position closes. From any other maker a cash-out reaches, while competitive cash-out is on, it is a transfer: your quote signer, the buyer, pays from its own vault balance, which must cover it, and takes the position over. The venue fills in every other term: the RFQ's position, owner and leg_state, a salt and an expiry that outlasts the RFQ, so the bid stays takeable until the RFQ closes or you replace or cancel it. Cash-out RFQs only."
               }
             },
             "title": "Price"
           }
         ],
-        "description": "Your quote on the RFQ, which replaces your live quote there: `payout` on an entry RFQ, `price` on a cash-out RFQ, which only the maker that backs the position may quote. The venue fills in every other term."
+        "description": "Your quote on the RFQ, which replaces your live quote there: `payout` on an entry RFQ, `price` on a cash-out RFQ that reaches you. The venue fills in every other term."
       },
       "CreateRfqCommand": {
         "type": "object",
@@ -32398,6 +32427,7 @@
           "INSUFFICIENT_WALLET_BALANCE",
           "CORE_MOVE_IN_FLIGHT",
           "ACCEPTANCE_IN_FLIGHT",
+          "INSUFFICIENT_BALANCE",
           "INSUFFICIENT_CASH",
           "ACTION_IN_FLIGHT",
           "USERNAME_TAKEN",
@@ -33391,6 +33421,9 @@
           },
           {
             "$ref": "#/components/schemas/SellBackMakerAcceptance"
+          },
+          {
+            "$ref": "#/components/schemas/TransferMakerAcceptance"
           }
         ],
         "description": "A taker's accept of your quote, waiting for your confirm until `deadline`, told apart by `kind`. `QUOTE_ACCEPTED` and List pending acceptances carry the same item. It never includes the taker's signature or `acceptance_id`."
@@ -36376,6 +36409,7 @@
           "settlement_payout",
           "unclaimed_profit",
           "cashout_price",
+          "cashout_fee",
           "legs",
           "created_at",
           "updated_at",
@@ -36406,7 +36440,7 @@
           },
           "owner": {
             "$ref": "#/components/schemas/LowercaseNonZeroAddress",
-            "description": "Current position owner wallet (lowercase)."
+            "description": "Current position owner wallet (lowercase). A position you cashed out to another maker stays in your list, CLOSED with reason SELL_BACK, and names your wallet here; the buyer holds the ticket since."
           },
           "status": {
             "type": "string",
@@ -36434,7 +36468,7 @@
               "SELL_BACK",
               null
             ],
-            "description": "How a CLOSED position closed: CLAIM (final claim of winnings) or SELL_BACK (bought back by the maker). Null otherwise, including direct zero-profit settlement closes and closes without retained evidence."
+            "description": "How a CLOSED position closed: CLAIM (final claim of winnings) or SELL_BACK (cashed out: bought back by its maker, or bought by another maker). Null otherwise, including direct zero-profit settlement closes and closes without retained evidence."
           },
           "net_stake": {
             "$ref": "#/components/schemas/UnsignedMetric",
@@ -36458,7 +36492,11 @@
           },
           "cashout_price": {
             "$ref": "#/components/schemas/UnsignedMetric",
-            "description": "Cash-out price paid when the position was sold back; null unless reason is SELL_BACK."
+            "description": "Cash-out price paid when the position was sold back or bought by another maker; null unless reason is SELL_BACK."
+          },
+          "cashout_fee": {
+            "$ref": "#/components/schemas/UnsignedMetric",
+            "description": "Profit fee the vault withheld from cashout_price: what the position paid is cashout_price minus this. 0 when another maker bought the position, which pays the full price. Null unless reason is SELL_BACK, and on a sell-back whose buyback log was not retained."
           },
           "legs": {
             "type": "array",
@@ -36521,6 +36559,9 @@
                 },
                 "settlement_kind": {
                   "type": "null"
+                },
+                "cashout_fee": {
+                  "type": "null"
                 }
               }
             }
@@ -36556,6 +36597,9 @@
             "then": {
               "properties": {
                 "cashout_price": {
+                  "type": "null"
+                },
+                "cashout_fee": {
                   "type": "null"
                 }
               }
@@ -36893,6 +36937,9 @@
           },
           {
             "$ref": "#/components/schemas/SellBackQuote"
+          },
+          {
+            "$ref": "#/components/schemas/TransferQuote"
           }
         ],
         "description": "One live, unsigned quote on an RFQ, told apart by `kind`. List quotes, `GET /v1/me/quotes` and `QUOTE_CREATED` carry the same item."
@@ -37052,7 +37099,7 @@
               "ENTRY",
               "CASHOUT"
             ],
-            "description": "ENTRY opens a position; CASHOUT buys one back (SELL_BACK)."
+            "description": "ENTRY opens a position; CASHOUT buys one (SELL_BACK or TRANSFER)."
           },
           "cashout_kind": {
             "type": [
@@ -37061,9 +37108,10 @@
             ],
             "enum": [
               "SELL_BACK",
+              "TRANSFER",
               null
             ],
-            "description": "For a CASHOUT quote, SELL_BACK: the position's own maker buys it back. null for ENTRY."
+            "description": "For a CASHOUT quote, SELL_BACK: the position's own maker buys it back and it closes; TRANSFER: another maker buys it and takes it over. null for ENTRY."
           },
           "status": {
             "$ref": "#/components/schemas/QuoteHistoryStatus",
@@ -38924,6 +38972,132 @@
             "description": "Native value in wei; always zero."
           }
         }
+      },
+      "TransferMakerAcceptance": {
+        "type": "object",
+        "required": [
+          "quote_id",
+          "rfq_id",
+          "kind",
+          "deadline",
+          "transfer"
+        ],
+        "properties": {
+          "quote_id": {
+            "$ref": "#/components/schemas/Bytes32",
+            "description": "The accepted quote. Confirm with `POST /v1/quotes/{quote_id}/confirm`."
+          },
+          "rfq_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "RFQ this quote answers."
+          },
+          "kind": {
+            "const": "TRANSFER",
+            "description": "Always `TRANSFER`: you buy the position."
+          },
+          "deadline": {
+            "$ref": "#/components/schemas/CommonTimestamp",
+            "description": "Confirm before this instant, an RFC3339 UTC timestamp. A later answer cannot reopen the acceptance."
+          },
+          "transfer": {
+            "$ref": "#/components/schemas/TransferTerms",
+            "description": "Accepted transfer terms; sign them as `CashoutTransfer` with your quote signer, the `buyer`."
+          }
+        },
+        "description": "An owner's accept of your transfer quote.",
+        "title": "Transfer acceptance"
+      },
+      "TransferQuote": {
+        "type": "object",
+        "required": [
+          "quote_id",
+          "rfq_id",
+          "kind",
+          "sequence",
+          "price",
+          "signing"
+        ],
+        "properties": {
+          "quote_id": {
+            "$ref": "#/components/schemas/Bytes32",
+            "description": "Quote ID. Accept it with `POST /v1/quotes/{quote_id}/accept`."
+          },
+          "rfq_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "RFQ this quote answers."
+          },
+          "kind": {
+            "const": "TRANSFER",
+            "description": "Always `TRANSFER`: another maker buys the position."
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Venue-wide publication sequence number; a higher value was created later."
+          },
+          "price": {
+            "$ref": "#/components/schemas/CommonAmount",
+            "description": "What the buying maker pays the owner for the position, in atomic USDC (6 decimals)."
+          },
+          "signing": {
+            "type": "object",
+            "required": [
+              "transfer"
+            ],
+            "properties": {
+              "transfer": {
+                "$ref": "#/components/schemas/TransferTerms",
+                "description": "The transfer terms the owner signs as the EIP-712 `CashoutTransfer` struct, whose digest is `quote_id`, to accept."
+              }
+            },
+            "description": "What the taker signs to accept. The SDK signs it for you."
+          }
+        },
+        "description": "A cash-out offer from a maker that doesn't back the position: it pays the owner `price` from its vault balance and takes the position over. Offered only while competitive cash-out is on.",
+        "title": "Transfer quote"
+      },
+      "TransferTerms": {
+        "type": "object",
+        "required": [
+          "position_id",
+          "price",
+          "seller",
+          "buyer",
+          "expiry",
+          "salt",
+          "leg_state"
+        ],
+        "properties": {
+          "position_id": {
+            "$ref": "#/components/schemas/Hash32",
+            "description": "Position the quote is for; the signed CashoutTransfer names it ticketId."
+          },
+          "price": {
+            "$ref": "#/components/schemas/CommonAmount",
+            "description": "What the buyer pays the seller from its vault balance, in atomic USDC (6 decimals)."
+          },
+          "seller": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "Current position owner, who sells. It signs itself or through its vault agent."
+          },
+          "buyer": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "The bidding maker's quote signer, who pays and becomes the owner. It signs itself."
+          },
+          "expiry": {
+            "$ref": "#/components/schemas/UInt64String",
+            "description": "Unix seconds after which the quote can no longer be executed."
+          },
+          "salt": {
+            "$ref": "#/components/schemas/Uint256",
+            "description": "Random uint256, as a decimal string, that makes each signed quote unique."
+          },
+          "leg_state": {
+            "$ref": "#/components/schemas/Hash32",
+            "description": "Position leg state, legStateOf(legs, 500000), the quote was priced against."
+          }
+        },
+        "description": "Cash-out transfer terms: another maker buys the position and takes it over; it stays open. They mirror the signed CashoutTransfer struct."
       },
       "UInt32String": {
         "type": "string",

@@ -136,8 +136,10 @@ const sale = await totalis.cashOut({ positionId });
 if (sale.operationId) await totalis.waitForOperation(sale.operationId);
 ```
 
-`cashOut` picks a bid with `bestBid()` (the highest price), has the owner or its
-[vault agent](/hyperliquid/build/partner-frontend#vault-agents) sign it, and sends the accept.
+`cashOut` picks a bid with `bestBid()` (the highest price; a sell-back before a transfer at the same price), has
+the owner or its [vault agent](/hyperliquid/build/partner-frontend#vault-agents) sign it, and sends the accept. A
+bid is a `SellBackQuote` from the maker that backs the position or a `TransferQuote` from another maker
+(`CashoutBid` is either). `cashOut` signs either kind. After a transfer, a retry takes only another transfer.
 
 | Option | Default | Does |
 | --- | --- | --- |
@@ -351,17 +353,17 @@ quote stays takeable while it is listed, so show it until it leaves the list.
 | --- | --- |
 | `payout` | What to show on an entry quote, in atomic USDC |
 | `price` | What to show on a cash-out bid, in atomic USDC |
-| `signing.entry`, `signing.sell_back` | The terms the wallet signs for an entry or a bid. The SDK signs them for you. |
+| `signing.entry`, `signing.sell_back`, `signing.transfer` | The terms the wallet signs for an entry or a bid. The SDK signs them for you. |
 | `netPayout(quote)` | What an entry quote pays after the profit fee |
-| `netCashout(bid, position)` | What a cash-out bid leaves the owner after the profit fee. Takes the bid and the `position` of the position read ([Get position](/hyperliquid/api-reference/positions/get-position)), for its `net_stake` and `fee_bps`. `null` while `net_stake` is unknown. |
+| `netCashout(bid, position)` | What a cash-out bid leaves the owner after the profit fee: all of a transfer's `price`. Takes the bid and the `position` of the position read ([Get position](/hyperliquid/api-reference/positions/get-position)), for its `net_stake` and `fee_bps`. `null` for a sell-back while `net_stake` is unknown. |
 
 ```ts
-import { netCashout, unwrap, type SellBackQuote } from "@totalis/hip4-client";
+import { netCashout, unwrap, type CashoutBid } from "@totalis/hip4-client";
 
 const { position } = unwrap(await totalis.client.GET("/v1/me/positions/{position_id}", {
   params: { path: { position_id: positionId } },
 }));
-const net = (bid: SellBackQuote) => netCashout(bid, position); // atomic USDC, or null
+const net = (bid: CashoutBid) => netCashout(bid, position); // atomic USDC, or null
 ```
 
 To take a quote yourself, see

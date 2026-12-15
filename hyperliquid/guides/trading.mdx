@@ -67,8 +67,9 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
 }
 ```
 
-- Best means the highest payout (for a cash-out, the highest price), the earlier quote on a tie. A maker that keeps
-  refusing accepts ranks after every other maker.
+- Best means the highest payout (for a cash-out, the highest price). At the same cash-out price, a sell-back
+  ranks before a transfer, whichever came first. Otherwise the earlier quote wins a tie. A maker that keeps
+  refusing entry accepts ranks after every other maker.
 - The first quote waits a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)), so it
   is already the best of what came in.
 - You see one quote at a time, never the other makers' quotes. Every listed quote can be accepted.
@@ -164,7 +165,16 @@ curl https://hip4-api.totalis.trade/v1/me/positions/$POSITION_ID/cashout \
 { "rfq_id": "01a0df58-a825-7f0e-9d2c-3b4a5968778f" }
 ```
 
-Quotes arrive as `QUOTE_CREATED`, from the maker that backs the position. `kind` is `SELL_BACK`, `price` is what the maker pays, and the terms to sign sit under `signing.sell_back`:
+Bids arrive as `QUOTE_CREATED`. Any eligible maker can bid, and you see the best one. `price` is what the maker
+pays you. `kind` says who buys:
+
+| `kind` | Buyer | Sign | Fee |
+| --- | --- | --- | --- |
+| `SELL_BACK` | The maker that backs the position. The position closes. | `signing.sell_back` as `SellBack` | The profit fee on `price` above `net_stake` |
+| `TRANSFER` | Another maker. It takes the position over. | `signing.transfer` as `CashoutTransfer` | None |
+
+A sell-back looks like this. A transfer carries `signing.transfer` with `seller` (you) and `buyer` in place of
+`owner`:
 
 ```json
 {
@@ -186,13 +196,19 @@ Quotes arrive as `QUOTE_CREATED`, from the maker that backs the position. `kind`
 }
 ```
 
-Sign `signing.sell_back` as `SellBack`, then accept it like an entry quote. A cash-out never draws your wallet.
+Sign the terms for the bid's `kind`, then accept it like an entry quote. A cash-out never draws your wallet.
 
-On `COMMITTED` the position closes (`POSITION_CLOSED`, and the position's `reason` is `SELL_BACK`). The proceeds
-land in your vault balance: `price` less the profit fee on the part above the position's `net_stake`,
-`floor((price - net_stake) * fee_bps / 10000)`. There is no fee when `price` is at or below `net_stake`
-([Limits and fees](/hyperliquid/limits-and-fees)). The SDK's `netCashout(bid, position)` computes it from the
-bid and the `position` of [Get position](/hyperliquid/api-reference/positions/get-position).
+On `COMMITTED` the position closes for you either way. Your stream gets `POSITION_CLOSED`, and your position read
+is `CLOSED` with `reason` `SELL_BACK`, `cashout_price` and `cashout_fee`. After a transfer, the buyer and the maker
+that backs the position get `POSITION_TRANSFERRED` instead. The proceeds land in your vault balance:
+
+- A sell-back pays `price` less the profit fee on the part above the position's `net_stake`,
+  `floor((price - net_stake) * fee_bps / 10000)`. There is no fee when `price` is at or below `net_stake`
+  ([Limits and fees](/hyperliquid/limits-and-fees)).
+- A transfer pays all of `price`. `cashout_fee` is `0`.
+
+The SDK's `netCashout(bid, position)` computes it from the bid and the `position` of
+[Get position](/hyperliquid/api-reference/positions/get-position).
 
 ## Settlement
 
@@ -204,7 +220,7 @@ to call or sign. `SETTLED_UNCLAIMED` is the short wait between the two.
 | `OPEN` | A leg is unresolved. You can cash out. |
 | `AWAITING_SETTLEMENT` | Resolved, or a leg lost; settlement has not landed. |
 | `SETTLED_UNCLAIMED` | A `WIN` with profit not yet claimed. |
-| `CLOSED` | Claimed (`CLAIM`), sold back (`SELL_BACK`), or settled with nothing to claim (`null`), per `reason`. |
+| `CLOSED` | Claimed (`CLAIM`), cashed out (`SELL_BACK`, to its maker or another maker), or settled with nothing to claim (`null`), per `reason`. |
 
 | `settlement_kind` | Meaning |
 | --- | --- |
