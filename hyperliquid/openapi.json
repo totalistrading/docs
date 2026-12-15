@@ -4425,7 +4425,7 @@
             }
           },
           "409": {
-            "description": "A quote can be accepted once: a new `Idempotency-Key` on an RFQ that already has a live acceptance returns `STATE_CONFLICT`, or `ACCEPTANCE_IN_FLIGHT` while an entry acceptance awaits its maker or its trade. An account has one entry acceptance in flight at a time, so accepting any other entry quote meanwhile returns `ACCEPTANCE_IN_FLIGHT` too.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `RFQ_NOT_OPEN` (retry `REFRESH`): The RFQ is no longer open.\n- `QUOTE_EXPIRED` (retry `REFRESH`): The quote lapsed before the accept reached it. Read the RFQ's quotes again and accept a listed one.\n- `QUOTE_CANCELLED` (retry `REFRESH`): The maker cancelled the quote.\n- `QUOTE_REPLACED` (retry `REFRESH`): A newer quote replaced this one: the same maker's, or a better one the RFQ now shows its taker. Nothing was admitted; take the quote the RFQ shows.\n- `QUOTE_SIGNER_CHANGED` (retry `REFRESH`): The maker's quote signer changed after the quote was signed.\n- `QUOTE_CAPACITY_EXCEEDED` (retry `REFRESH`): The maker's current capacity does not cover the quote.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `CORE_MOVE_IN_FLIGHT` (retry `REFRESH`): A HyperCore transfer for this account is still in flight.\n- `ACCEPTANCE_IN_FLIGHT` (retry `REFRESH`): Another entry acceptance by this account still awaits its maker or its trade, and an account has one in flight at a time. Nothing was created; once that acceptance's operation ends, accept a fresh quote.\n- `GOLDEN_CASHOUT_REFUSED` (retry `NEVER`): This position was a golden gift, which is never sold back to its maker, whoever holds it now.",
+            "description": "A quote can be accepted once: a new `Idempotency-Key` on an RFQ that already has a live acceptance returns `STATE_CONFLICT`, or `ACCEPTANCE_IN_FLIGHT` while an entry acceptance awaits its maker or its trade. An account has one entry acceptance in flight at a time, so accepting any other entry quote meanwhile returns `ACCEPTANCE_IN_FLIGHT` too. `INSUFFICIENT_CASH`: the entry draws no wallet and the account's free vault cash does not cover its stake; nothing was admitted and the maker was not asked. Deposit, or accept drawing the account wallet.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `RFQ_NOT_OPEN` (retry `REFRESH`): The RFQ is no longer open.\n- `QUOTE_EXPIRED` (retry `REFRESH`): The quote lapsed before the accept reached it. Read the RFQ's quotes again and accept a listed one.\n- `QUOTE_CANCELLED` (retry `REFRESH`): The maker cancelled the quote.\n- `QUOTE_REPLACED` (retry `REFRESH`): A newer quote replaced this one: the same maker's, or a better one the RFQ now shows its taker. Nothing was admitted; take the quote the RFQ shows.\n- `QUOTE_SIGNER_CHANGED` (retry `REFRESH`): The maker's quote signer changed after the quote was signed.\n- `QUOTE_CAPACITY_EXCEEDED` (retry `REFRESH`): The maker's current capacity does not cover the quote.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `CORE_MOVE_IN_FLIGHT` (retry `REFRESH`): A HyperCore transfer for this account is still in flight.\n- `ACCEPTANCE_IN_FLIGHT` (retry `REFRESH`): Another entry acceptance by this account still awaits its maker or its trade, and an account has one in flight at a time. Nothing was created; once that acceptance's operation ends, accept a fresh quote.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `GOLDEN_CASHOUT_REFUSED` (retry `NEVER`): This position was a golden gift, which is never sold back to its maker, whoever holds it now.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4451,6 +4451,7 @@
                                 "STATE_CONFLICT",
                                 "CORE_MOVE_IN_FLIGHT",
                                 "ACCEPTANCE_IN_FLIGHT",
+                                "INSUFFICIENT_CASH",
                                 "GOLDEN_CASHOUT_REFUSED"
                               ]
                             },
@@ -4683,7 +4684,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The acceptance after your answer. `ACCEPTED` means the trade is queued, not yet on chain, and carries its `operation_id`.",
+            "description": "The acceptance after your answer. `ACCEPTED` means the trade is queued, not yet on chain, and carries its `operation_id`. `CANCELLED` means the acceptance ended without a fill. After a `CONFIRM`, one cause is that the taker's cash no longer covered the stake, which does not count as your refusal; it is also returned when a withdrawal of the quote ended the acceptance before your answer arrived.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30168,6 +30169,52 @@
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
         "description": "A random (version 4) UUID, lowercase."
       },
+      "BadgeHistory": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per award, newest earned_at first. Absent when none or on servers before contract 354.",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "earned_at"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "description": "GENESIS or KING_OF_COMBOS. Ignore unknown kinds."
+            },
+            "earned_at": {
+              "$ref": "#/components/schemas/CommonTimestamp",
+              "description": "When the account received the award."
+            },
+            "week": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "For KING_OF_COMBOS, the contest's UTC start date as in king_of_combos."
+            },
+            "campaign_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "For KING_OF_COMBOS, the winning contest's ID for getCampaign."
+            }
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "KING_OF_COMBOS"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "week",
+              "campaign_id"
+            ]
+          }
+        }
+      },
       "Balance": {
         "description": "The account's spendable Totalis balance in atomic USDC (6 decimals, \"1000000\" = 1 USDC): embedded wallet USDC plus free vault cash. HyperCore balances are read from Hyperliquid directly or through GET /v1/hypercore/portfolio.",
         "type": "object",
@@ -32552,6 +32599,11 @@
         "pattern": "^(0|[1-9][0-9]{0,7}|100000000)$",
         "maxLength": 9,
         "description": "Native result numerator in the inclusive range zero through Q = 100000000."
+      },
+      "FeaturedBadge": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Show just this badge beside the name. KING_OF_COMBOS for the winner of the latest decided weekly contest, otherwise GENESIS if earned. Absent when neither applies or on servers before contract 354. Ignore unknown kinds."
       },
       "FieldViolation": {
         "properties": {
@@ -39310,6 +39362,14 @@
           "king_of_combos": {
             "$ref": "#/components/schemas/KingOfCombosWeeks",
             "description": "The weeks the account was King of Combos, shown whether or not its public profile is on; absent until it first is. Servers before contract 327 omit it."
+          },
+          "featured_badge": {
+            "$ref": "#/components/schemas/FeaturedBadge",
+            "description": "The badge to show beside the account's name, if any."
+          },
+          "badge_history": {
+            "$ref": "#/components/schemas/BadgeHistory",
+            "description": "All badges the account earned, including past wins, even with its public profile off."
           }
         }
       },
