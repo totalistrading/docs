@@ -4,9 +4,9 @@ icon: 'key'
 description: 'Scoped API keys, the scopes each route needs, and the EIP-712 and EIP-3009 signatures that move funds.'
 ---
 
-A key authenticates the call. A signature moves funds: the vault contract moves them only with a signature from
-the funds' owner, or from a [vault agent](/hyperliquid/build/partner-frontend#vault-agents) the owner granted,
-sent in the request body.
+An API key authenticates a request. It cannot sign a trade. A trader accepts a quote with their wallet or
+[vault agent](/hyperliquid/build/partner-frontend#vault-agents). A maker confirms the fill with its
+[quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer).
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/me \
@@ -29,7 +29,7 @@ There is one kind of API key (`ttk_`). Each acts for one account, yours or a mak
 | Account | Approved by | Signs trades | Reads |
 | --- | --- | --- | --- |
 | Yours | Your account's wallet | Your account's wallet (`wallet` in [Get identity](/hyperliquid/api-reference/account/get-identity)) | `/v1/me/...` |
-| A maker (`maker_id`) | The maker wallet | The maker wallet (`signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)) | `/v1/me/positions`, `/v1/me/activity` and `/v1/me/operations` for the maker, plus the [maker routes](#maker-routes) |
+| A maker (`maker_id`) | The controller | The quote signer (`signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)) | `/v1/me/positions`, `/v1/me/activity` and `/v1/me/operations` for the maker, plus the [maker routes](#maker-routes) |
 
 - Keys start with `ttk_v1_prd_`.
 - The key alone selects the account, chain and vault. No header or parameter does.
@@ -54,7 +54,7 @@ under Account, then API keys:
 | Keys for | Managed |
 | --- | --- |
 | Your account, created in the Totalis app | In the app, or headless like a maker's |
-| A maker | Headless only, with the SDK or the API: [Manage keys](/hyperliquid/guides/market-making#manage-keys). Creating and rotating need only the maker wallet's signature. Listing and revoking need a wallet session. The app lists them read-only. |
+| A maker | [Manage keys](/hyperliquid/guides/market-making#manage-keys) with the SDK or the API. Creating and rotating need the controller's signature. Listing and revoking need a wallet session. The app lists them read-only. |
 | An account whose own wallet signs in on a partner's site | From its wallet session with the SDK's `totalis.issueApiKey` and `rotateApiKey` ([SDK](/hyperliquid/sdk/wallets#issue-a-key-from-a-session)), or in the partner's own UI |
 
 ### Through the API
@@ -132,25 +132,22 @@ The SDK reads your open RFQs before subscribing. The `TAKER` preset alone doesn'
 
 ## Wallet key
 
+For a hosted maker bot, [authorize a separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer).
+The controller approves API keys and withdraws collateral. The bot needs only the quoting API key and the
+quote signer. Check both addresses against `controller` and `signer` in
+[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital).
+
 | Account | Where the wallet key is |
 | --- | --- |
 | Signs in with its own wallet | You already hold that wallet's private key. |
 | Created in the Totalis app | The wallet is embedded in the app. Export its key once in a browser: Account, then Private key, then **Export private key**. |
 
-A maker needs the key for every wallet signature after signup: sign-ins, key approvals, vault transactions and
-confirms. Quotes, cancels and maker reads run on its maker key. Check the key's address equals `wallet` in `GET /v1/me`, or for
-a maker, `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). A maker key cannot
-call `GET /v1/me`.
+For a personal account, check the wallet's address against `wallet` in `GET /v1/me`. A maker key cannot call `GET /v1/me`.
 
 <Warning>
 The exported key also signs withdrawals. Anyone who has it can withdraw everything the account holds.
 Keep only the balance your bot needs.
 </Warning>
-
-A maker is one wallet too: the key that signs its bot's confirmations also funds and withdraws the maker. Anyone
-who has it controls the maker, so keep only the collateral your bot needs. A maker cannot move to another
-wallet: see [Your maker wallet](/hyperliquid/guides/market-making#your-maker-wallet) and
-[Move maker funds](/hyperliquid/guides/collateral#move-maker-funds).
 
 ## Who signs what
 
@@ -158,9 +155,9 @@ wallet: see [Your maker wallet](/hyperliquid/guides/market-making#your-maker-wal
 | --- | --- | --- | --- |
 | Accept an entry quote | Your wallet, or its vault agent | `TakerAccept` | `taker_signature` |
 | Accept a cash-out quote | The owner, or its vault agent | `SellBack` for a `SELL_BACK`, `CashoutTransfer` for a `TRANSFER` | `taker_signature` |
-| Confirm an entry quote | The maker wallet | `Quote` | `maker_signature` |
-| Confirm a sell-back | The maker wallet that backs the position | `SellBack` | `maker_signature` |
-| Confirm a transfer | The buying maker's wallet (`buyer`) | `CashoutTransfer` | `maker_signature` |
+| Confirm an entry quote | The maker's quote signer | `Quote` | `maker_signature` |
+| Confirm a sell-back | The backing maker's quote signer | `SellBack` | `maker_signature` |
+| Confirm a transfer | The buying maker's quote signer (`buyer`) | `CashoutTransfer` | `maker_signature` |
 | Set your wallet's approval for entries | Your wallet | USDC `Permit` | `POST /v1/me/wallet-approval` `signature`. An entry then draws any shortfall from it, with nothing added to the accept. |
 | Bridge USDC from HyperCore into an entry | Your wallet | `HyperliquidTransaction:SendAsset` | None. Sent to Hyperliquid once the accept answers `ACCEPTED`, within the bridge window on [Limits](/hyperliquid/limits-and-fees#limits). |
 | Deposit | Your wallet | USDC `ReceiveWithAuthorization` | [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) `authorization_signature` |
