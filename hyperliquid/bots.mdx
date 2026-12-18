@@ -1,0 +1,84 @@
+---
+title: 'Run a bot reliably'
+icon: 'robot'
+description: 'Clocks, retries, idempotency, reconnects, shutdown and latency for taker and maker bots.'
+---
+
+A bot that runs for weeks meets lost responses, dropped sockets, rate limits and restarts. The
+[SDK](/hyperliquid/sdk/overview) handles most of these for you. Without it, apply each row below yourself.
+
+## Checklist
+
+| Do | Why | How |
+| --- | --- | --- |
+| Hold a [key](/hyperliquid/authentication) and an [agent wallet](/hyperliquid/agent-wallets), never your wallet key | A leaked bot can then trade but never withdraw | One agent key per bot process. Revoke it when the bot retires. |
+| Time expiries on the venue clock | Signed `expiry` and RFQ `expires_at` are judged by Totalis's clock, not your server's | [Use the venue clock](#use-the-venue-clock) |
+| Send an `Idempotency-Key` on every command that takes one | A resend after a lost response returns the first answer instead of acting twice | [Idempotency](/hyperliquid/errors#idempotency) |
+| Follow `error.retry` | `BACKOFF` resends, `REFRESH` re-reads first, `NEVER` stops | [What to do](/hyperliquid/errors#what-to-do) |
+| Back off on `429` and `503` | Resending faster keeps you refused | [Back off](/hyperliquid/limits-and-fees#back-off) |
+| Watch `RateLimit-Remaining` | Slow down before you run out of the account budget | [Rate limits](/hyperliquid/limits-and-fees#rate-limits) |
+| Follow the WebSocket, and resume from your last cursor | You miss no event across a reconnect | [Resume](/hyperliquid/api-reference/websocket/connection#resume) |
+| Cancel your quotes on shutdown (makers) | Quotes stay up when your bot stops or disconnects | [Shut down cleanly](#shut-down-cleanly) |
+| Log `X-Request-ID` | It names the request when you ask us about it | [Log request IDs](#log-request-ids) |
+
+## Use the venue clock
+
+`GET /v1/time` returns Totalis's clock. No key needed:
+
+```bash
+curl https://hip4-api.totalis.trade/v1/time
+```
+
+```json
+{ "server_time": "2026-12-18T18:53:35.452Z" }
+```
+
+Measure your offset from it when you start and every few minutes after, and set signed `expiry` values and RFQ
+deadlines from `server_time` plus the offset. The SDK does this for you: `totalis.clock` and `stream.clock` are its
+venue clock, and it throws `VenueTimeUnavailableError` rather than sign on a guess
+([Conventions](/hyperliquid/sdk/overview#conventions)).
+
+## Shut down cleanly
+
+There is no cancel-on-disconnect and no heartbeat that pulls your quotes. A maker's quotes stay takeable after its
+bot stops, its stream drops or its process dies.
+
+| Bot | On shutdown |
+| --- | --- |
+| Maker, with the SDK | `await maker.close()`. It cancels your open quotes and closes the stream. |
+| Maker, over the API | [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes), then answer any acceptance it left up as `pending` before its [confirm deadline](/hyperliquid/limits-and-fees#trading). |
+| Taker | [Cancel](/hyperliquid/api-reference/rfqs/cancel-rfq) your open RFQs, or let them close once your account stream drops ([RFQs and quotes](/hyperliquid/limits-and-fees#rfqs-and-quotes)). |
+
+A maker that dies without cancelling is caught by its first [missed confirm](/hyperliquid/guides/market-making#missed-confirms),
+which counts against it. To stop every quote at once without the bot, the controller can set the quote signer
+to the zero address ([Quote signer](/hyperliquid/agent-wallets#quote-signer-for-market-makers)).
+
+## Reconnect without gaps
+
+1. Store the `cursor` of the last event you applied.
+2. On reconnect, subscribe from that cursor. Totalis replays what you missed, then streams live.
+3. On a `reset`, your cursor is too old: reload state over HTTP and subscribe from the cursor the reload returns.
+
+The full protocol, heartbeats and drains are on [WebSocket](/hyperliquid/api-reference/websocket/connection). The
+SDK's `TotalisStream` and `createMaker` resume on their own ([Streams](/hyperliquid/sdk/streams)).
+
+## Cut latency
+
+| Do | Why |
+| --- | --- |
+| Run in or near Singapore | The API is served from there ([Response times](/hyperliquid/api-reference/introduction#response-times)) |
+| Reuse one HTTP client with keep-alive | The first request on a new connection is the slowest |
+| React to the WebSocket instead of polling | Events reach you as they happen, with no request per check |
+| Price from Hyperliquid's books, kept in memory per `coin` | A maker has a short [confirm deadline](/hyperliquid/limits-and-fees#trading). Do no slow work between `QUOTE_ACCEPTED` and the confirm. |
+| Send independent reads in parallel | Five parallel reads take about one round trip |
+
+## Log request IDs
+
+Every response carries `X-Request-ID`, and every error body repeats it as `request_id`:
+
+```bash
+curl -si "https://hip4-api.totalis.trade/v1/markets?limit=1&bogus=1" | grep -i x-request-id
+```
+
+Log it with each command you send. When something looks wrong, send us the `request_id` and the time, and check
+[status.totalis.trade](https://status.totalis.trade) for incidents first.

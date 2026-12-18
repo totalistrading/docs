@@ -1,0 +1,98 @@
+---
+title: 'Markets and IDs'
+icon: 'hashtag'
+description: 'Outcome IDs, sides, HyperCore coins and asset IDs, number formats, market states and results: the identifiers a bot reads and sends.'
+---
+
+Every Totalis market is a Hyperliquid HIP-4 outcome. Its `outcome_id` is Hyperliquid's own outcome ID, so the same
+number names the market on Totalis and on HyperCore.
+
+```bash
+curl "https://hip4-api.totalis.trade/v1/markets?limit=1"
+```
+
+```json
+{
+  "outcome_id": "1473",
+  "native_question_id": "198",
+  "title": "Arsenal",
+  "status": "ACTIVE",
+  "combo": { "status": "CLOSED", "reason": "OUTSIDE_WINDOW", "opens_at": "1811592000" },
+  "sides": [
+    { "side": "YES", "coin": "#14730", "reference": { "value": "760115000000000000", "scale": "1000000000000000000", "freshness": "FRESH" } },
+    { "side": "NO", "coin": "#14731", "reference": { "value": "239885000000000000", "scale": "1000000000000000000", "freshness": "FRESH" } }
+  ]
+}
+```
+
+## Identifiers
+
+| Name | Is | Example |
+| --- | --- | --- |
+| `outcome_id` | One market: a HIP-4 outcome. A decimal string. | `"1473"` |
+| `native_question_id` | The Hyperliquid question the market belongs to, such as a league winner with one market per team. `null` for a standalone market. | `"198"` |
+| Discovery `id` | A group in [List questions](/hyperliquid/api-reference/markets/list-questions), by `kind`: `QUESTION`, `STANDALONE`, `SERIES` or `GAME` | `"question:198"` |
+| `side` | `YES` or `NO`. A leg is an `outcome_id` and a `side`. | `{ "outcome_id": "1473", "side": "YES" }` |
+| Side index | `0` for `YES`, `1` for `NO`. Signed terms use the index. | `0` |
+| `coin` | The side's HyperCore coin: `#`, then `10 * outcome_id + side index`. Hyperliquid's books and fills use it. | `"#14730"` |
+| HyperCore asset ID | `100000000 + 10 * outcome_id + side index`, for orders on Hyperliquid's exchange endpoint | `100014730` |
+
+The SDK computes both with `outcomeCoin(outcomeId, side)` and `outcomeAsset(outcomeId, side)`. Hyperliquid
+documents the encoding on
+[Asset IDs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids).
+
+`rfq_id`, `quote_id`, `position_id` and the other API IDs are covered on
+[Requests](/hyperliquid/errors#requests).
+
+## Numbers
+
+| Value | Format | Read it as |
+| --- | --- | --- |
+| USDC amounts (`stake`, `payout`, balances) | String of atomic units, 6 decimals | `"25000000"` is 25 USDC |
+| Reference prices and chances (`value`, `chance`, `best_bid`, `best_ask`, `mark`) | Integer string over the side's `scale` | `"760115000000000000"` over `"1000000000000000000"` is 0.760115, a 76% chance |
+| Single order prices on HyperCore | Decimal string, USDC per share, above 0 and below 1 | `"0.42"` |
+| Times in responses | RFC 3339 UTC, or unix seconds where the field says so (`opens_at`, `closes_at`) | `"1811592000"` |
+
+## Market state
+
+| Field | Values | Means |
+| --- | --- | --- |
+| `status` | `ACTIVE`, `CLOSED`, `UNSUPPORTED` | Whether the outcome is live on Hyperliquid, and whether Totalis supports it |
+| `eligibility.status` | `ENABLED`, `DISABLED` with a `reason` | Whether Totalis takes new positions on the market at all |
+| `combo.status` | `OPEN` with `closes_at`, or `CLOSED` with a `reason` and `opens_at` | Whether an RFQ may use the market as a leg now ([Which markets can be a leg](/hyperliquid/guides/trading#which-markets-can-be-a-leg)) |
+| `sides[].reference.freshness` | `FRESH` or `STALE`, and `UNKNOWN` when the side has no price (`availability` `UNAVAILABLE`) | Whether the price is recent. Price your own legs from Hyperliquid's books, not from a `STALE` reference. |
+
+`eligibility` and `combo` are independent. A market can trade alone on the HyperCore order book while Combos are
+closed to it.
+
+## Results
+
+A market resolves on HyperCore to a fraction of 1 for `YES`. `NO` pays one minus that fraction.
+
+| Where | Field | Values |
+| --- | --- | --- |
+| [Get market](/hyperliquid/api-reference/markets/get-market) | `result.result_state` | `UNRESOLVED`, `NUMERIC_RECORDED` (with `yes_factor_numerator` over `factor_scale`), `RECOGNIZED_NONNUMERIC_OBSERVED` |
+| [Get market results](/hyperliquid/api-reference/markets/get-market-results) | `state`, `yes_fraction` | `SETTLED` with `yes_fraction` such as `"1"`, `"0"` or `"0.5"`; `PENDING`; `NONNUMERIC`; `UNKNOWN` |
+
+Most markets resolve to `1` or `0`. Some resolve to a fraction, such as `0.5`. A Combo pays its `payout` times the
+product of its legs' results ([Settlement](/hyperliquid/guides/trading#settlement)).
+
+## Find markets
+
+None of these reads needs a key.
+
+| To | Read |
+| --- | --- |
+| Browse questions with their markets, grouped as the app shows them | [List questions](/hyperliquid/api-reference/markets/list-questions) (`GET /v1/discovery`) |
+| Page every active market, filtered by `category`, `subcategory`, `eligibility` or `combo` | [List markets](/hyperliquid/api-reference/markets/list-markets) (`GET /v1/markets`) |
+| Read one market | [Get market](/hyperliquid/api-reference/markets/get-market) |
+| Read results for a batch of markets | [Get market results](/hyperliquid/api-reference/markets/get-market-results) |
+| Show titles, pictures and colors | [Get market display](/hyperliquid/api-reference/markets/get-market-display) ([Market pictures](/hyperliquid/build/market-pictures)) |
+| Follow prices live | The [market data WebSocket](/hyperliquid/api-reference/websocket/market-data) |
+| Read the books directly | Hyperliquid's info API and WebSocket, by `coin` |
+
+Only markets that Combos can take right now:
+
+```bash
+curl "https://hip4-api.totalis.trade/v1/markets?combo=OPEN&limit=50"
+```
