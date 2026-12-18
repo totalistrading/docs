@@ -1,34 +1,313 @@
 ---
 title: 'Changelog'
 icon: 'clock-rotate-left'
-description: 'What changed in each release of @totalis/hip4-client, with the breaking changes called out.'
+description: 'What changed in each release of @totalis/hip4-client, with the changes that need you to act listed first.'
 ---
 
-The SDK follows [semantic versioning](https://semver.org). Every release, with its additions and fixes, is in
-`CHANGELOG.md` in the package. The table below is the notable releases, with the ones that need you to change
-something called out.
+The SDK follows [semantic versioning](https://semver.org). The full record of every release is `CHANGELOG.md` inside
+the published package (`node_modules/@totalis/hip4-client/CHANGELOG.md`), not in a git repository. Below are the
+releases that change how an integration behaves. Each one lists what needs you to act under **Breaking**.
 
-| Version | Change |
-| --- | --- |
-| 0.188.0 | Additive. Cash-out RFQs can get `TRANSFER` bids (`TransferQuote`) from makers that don't back the position, so `CashoutBid` is `SellBackQuote` or `TransferQuote`: code that reads `signing.sell_back` from a `CashoutBid` checks `kind` first. `cashOut`, `signCashout`, `bestBid` and `netCashout` take either kind; `cashoutTransferTypedData` builds `CashoutTransfer`. `maker.bid` works on any cash-out that reaches the maker, and `maker.buyer()` / `buyerTransactions` fund and withdraw the vault balance that pays for transfers ([Cash-outs](/hyperliquid/guides/market-making#cash-outs)). |
-| 0.172.0 | Makers can [use a separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer). `openMakerVaultTransaction` takes an optional signer address and `controller()` builds `setQuoteSigner` again. |
-| 0.161.0 | Breaking. `/v1/stream` now requires a cursor on every subscription. `createTotalis` and `createMaker` need `rfq:read` and `quote:read` to load state over HTTP. For `TotalisStream`, pass `cursor` or `load` ([Streams and helpers](/hyperliquid/sdk/streams)). |
-| 0.125.0 | Breaking. One call per action, and no quote timing. Takers: a quote stays takeable while it is listed, so `acceptBefore()`, `openPosition`'s `refreshMs` and the UI adapter's `secondsLeft` are gone. A `Chooser` is `(quotes) => quote`, with no clock argument, and `watchQuotes` listeners get only the quotes. After a refused, declined or timed-out accept, `openPosition` takes the next best quote within `quoteTimeoutMs`, up to `maxAttempts`; `cashOut` takes the next bid when its bid was just replaced, and takes `maxAttempts`. `bestBid(minPrice?)` takes no minimum life. Adds `deposit({ amount })` ([Deposit](/hyperliquid/sdk/trading#deposit)). Makers: `quote(rfq, { payout })` and `bid(rfq, { price })` send only the price and return `{ quoteId }`; `lifetimeSeconds` and `salt` are gone. The SDK confirms accepts of what it published, with `lastLook` to decline, `autoConfirm` and `onConfirmError`. The quote lease (`keepQuoteLease`, `renewQuoteLease`, `releaseQuoteLease`) and `AcceptancePendingError` are gone: `quote` and `bid` wait for a pending accept, then publish. Adds `cancelAllQuotes()`, and `close()` cancels all open quotes and returns a promise ([Make markets](/hyperliquid/sdk/making)). Quotes lead with `payout` (entry) or `price` (bid), and the signed terms move under `signing`: `quote.entry` is `quote.signing.entry`, and `quote.sell_back` is `quote.signing.sell_back`. `netCashout(bid, position)` takes the bid itself and the `position` of the position read. The accept body is only `{ taker_signature }`: a vault shortfall is drawn from the wallet's USDC approval with nothing in the accept, and the SDK signs no USDC authorization per entry ([Wallet approval](/hyperliquid/sdk/trading#wallet-approval)). `EntryFunding`, the `funding` option of `openPosition`, `signEntry` and `prepareEntryFunding`, and `PreparedEntryFunding.funding` are gone. `openPosition` and `prepareEntryFunding` sign a permit when the approval left is short; `signEntry` without `prepared` throws `WalletApprovalError` `INSUFFICIENT_APPROVAL` instead. A failed wallet-funded entry names `INSUFFICIENT_APPROVAL` or `INSUFFICIENT_WALLET_USDC` in the acceptance's `reason`. RFQs have no intents: `openPosition` drops `intent`, and `intent_id` and `intent_generation` are gone. A builder code needs no partner signature: create RFQ drops `builder_authorization_expiry` and `builder_signature`, and the code counts from an account the partner admitted or from a browser on the code's registered origin ([Builder codes](/hyperliquid/build/builder-codes#how-a-code-counts)). It credits the partner's revenue share and costs the taker nothing. `openPosition` takes `builderCode` alone; `rfqLegsInOrder` (`.../partner`) gives the leg order create RFQ requires. RFQ responses carry no clocks: the accept answers `{ status, acceptance_id, operation_id?, reason? }`, the maker's confirm answers `{ quote_id, rfq_id, status, operation_id? }` (its `deadline` comes with `QUOTE_ACCEPTED`), Get acceptance drops `deadline`, `fund_by` and `server_time` and adds `confirm_within_ms`, and `WALLET_FUNDING_UPDATED` drops `fund_by`. An entry's HyperCore bridge goes once the accept answers `ACCEPTED`, within `fundWindowMs` (4 s) of sending it. `sendAcceptance` reads nothing after the answer, and `recoverAcceptance` never sends a bridge: an unsent one is discarded. The result's `outcome` is an `AcceptOutcome`. List quotes drops `server_time`. Quotes and the maker's create quote receipt (`{ quote_id }`) carry no `accept_before`: every listed quote can be accepted. Cancel RFQ takes no `Idempotency-Key`. A cash-out RFQ names its owner `taker` and drops `legs_hash`, `leg_state`, `decision_block` and `decision_read_gas`; `maker.bid` takes an optional `legState`, and `createMaker({ chain })` adds `readCashoutPosition(rfq)` to read it with the position's ticket ([Quote](/hyperliquid/sdk/making#quote)). Adds `legsHash`, `readLegState` and `legStateReadGas`. `deposit`, `signDeposit` and `returnToCore` work with an API key, the deposit body is flat (re-sign a stored `SignedDeposit`), and a deposit over the wallet's USDC fails `INSUFFICIENT_WALLET_BALANCE`. `issueApiKey` takes `preset: "TAKER"` or `"MAKER"` in place of `scopes` ([API keys](/hyperliquid/sdk/trading#api-keys)). `GET /v1/markets` takes `combo=OPEN`, `listMarkets(filters)` pages it, and `combo.state` closes with `EVENT_PASSED` when the event starts ([Find Combo markets](/hyperliquid/sdk/trading#find-combo-markets)). Contracts 275 and 276 give each idea one name, with enum values unchanged: `reason` for why something ended, `amount` for USDC amounts (re-sign a stored `SignedDeposit` or `SignedWalletApproval`), `status` for lifecycle (with `eligibility.status` and `combo.status`), `freshness` for read freshness, `kind` for stream subscriptions, webhook events and pictures, `controller` and `signer` for the maker's wallet and a key's signer, and positions, not tickets, in partner and maker counts. HyperCore exits and run-off claims send a flat body with no `account` or `to` (re-sign a stored `SignedCoreExit`, `SignedReturnToCore` or run-off claim), a Core exit answers only `{ exit_id, status, purpose, amount, activation_fee_accepted, credit, created_at, updated_at }`, and a position read through `/v1/me` leaves out the maker-only `owner_username`, `opened_via`, `maker_pnl` and `maker_result`. An RFQ now stays open while the taker's account stream is connected, for up to an hour, instead of 20 seconds ([Limits](/hyperliquid/limits-and-fees)). `getMarketHistory` and `GET /v1/markets/{outcome_id}/history` are gone: read [Get chart](/hyperliquid/api-reference/markets/get-chart). |
-| 0.93.1 | React Native 0.81 or later (Expo SDK 54 or later) is supported. Before it, every request failed there with `NetworkError: ... failed without a response`. Import `react-native-get-random-values` before the SDK ([Runtimes](/hyperliquid/sdk/overview#runtimes)). `createPartnerServer` now refuses to run in a React Native app, as in a browser. |
-| 0.88.0 | Breaking. Cash-outs are sell-backs by the maker that backs the position: other makers no longer receive its cash-out RFQ, and there are no `TRANSFER` bids. Removes `TransferQuote`, `cashoutTransferTypedData` and `CashoutTransfer` from `totalisTypes` and `signedBy`. `CashoutBid` is `SellBackQuote`, `maker.bid` always publishes a sell-back, and `netCashout` takes only a sell-back ([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). |
-| 0.81.0 | Additive. `readComboCash()` answers the most one Combo can stake now (`allowance`) and the HyperCore USDC to offer as `core` (`offeredCore`), from the account's balances and the signer's HyperCore cash ([How much one Combo can stake](/hyperliquid/sdk/trading#how-much-one-combo-can-stake)). `offeredCore`, `comboAllowance`, `readCoreCash` and `hyperliquidInfo` are exported for doing the same yourself. |
-| 0.77.0 | Additive. `openPosition` signs the funding first and chooses the quote last. When the quote was replaced or expired, or the maker declined it or didn't answer, it signs the best other quote paying at least `minPayout` (default: the first quote's payout) and tries again, within `refreshMs` (10 s) and `maxAttempts` (4). `prepareEntryFunding` and `signEntry({ quote, prepared })` let your own flow do the same ([Resume and retry](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)). A refused record carries `refused`. |
-| 0.76.0 | Additive. Vault agents: `agent` in `createTotalis` signs accepts, cash-outs and an `Exit` back to the account in place of `signer`; `grantVaultAgent`, `revokeVaultAgent`, `vaultAgents` and `agentGrantTypedData` ([Vault agents](/hyperliquid/build/partner-frontend#vault-agents)). `createRfq` refuses two legs from one question and legs with no `chance`. |
-| 0.65.2 | The first release on public npm, under Apache-2.0, and under the new name `@totalis/hip4-client`. Install with `npm install @totalis/hip4-client` and no registry setup, and change your imports from `@totalistrading/hip4-client`. Same code as 0.65.0. |
-| 0.65.0 | Additive. `Operation` carries `failure_reason`, and `entryFailure(record, operation)` names why an entry did not trade: `INSUFFICIENT_CASH` or `CORE_MOVE_MISSED` ([Why an entry did not trade](/hyperliquid/sdk/trading#why-an-entry-did-not-trade)). `openPosition` returns the entry `record`. Published to GitHub Packages only. |
-| 0.64.0 | Needs the venue's `accept_before`, `fund_by` and `server_time`. `sendAcceptance` posts the accept first and sends an entry's bridge only once it is `ACCEPTED`, before `fund_by`; the result's `bridge` is replaced by the `bridging` promise. `signEntry` signs everything at once and takes `cash`. Records carry `version: 2` and `bridgeState`, persisted through `onRecord`; `sendAcceptance` refuses older records. `bestQuote()` takes no argument and cuts quotes off at `accept_before`. Removes `EntryError` `QUOTE_SHORT`, `BRIDGE_LATE` and `BRIDGE_REFUSED`, and `bridged` on `ApiError` and `normalizeError`. |
-| 0.63.0 | `openPosition` and `cashOut` collect quotes for `collectMs` (1 s) before choosing; pass `collectMs: 0` for the old first-quote behaviour. `signEntry` and `openPosition` without `core` throw `INSUFFICIENT_FUNDS` when the wallet is known to fall short, instead of signing an entry the venue refuses. `issueApiKey` refuses a challenge whose scopes differ from the request. |
-| 0.61.0 | Adds `listApiKeys`, `revokeApiKey`, `QUOTING_BOT_SCOPES`, `COLLATERAL_SCOPES` and `examples/onboard.mjs`, for makers onboarding headless. No change to existing functions. |
-| 0.60.1 | Docs only. `quote`, `bid` and `cancelQuote` can throw `ApiError` `STATE_CONFLICT` (`retry` `REFRESH`) when the venue records an acceptance while the request is on its way. Answer it in `onAcceptance`. |
-| 0.60.0 | `quote` and `bid` throw `AcceptancePendingError` when an acceptance is waiting for you, and `onRfq` holds that RFQ until it is answered. `reduceCollateral` returns the job's `idempotencyKey`. |
-| 0.57.0 | A resumed account stream is `live` only after its replay is applied. A withdrawal or return to HyperCore with an unread balance throws `BalanceUnknownError`, and Core exits on a deployment without them (staging) throw `ExitUnavailableError`, before anything is signed. Both used to be plain `Error`s. |
-| 0.55.0 | Cash-out RFQs carry `net_stake` and `payout`. |
-| 0.54.0 | Anonymous reads refuse query parameters they do not take (400 `INVALID_QUERY`). |
-| 0.50.0 | `getVolumeLeaderboard` needs a signed-in session. API keys are refused. |
-| 0.47.0 | A maker is one wallet. `controller()` no longer builds `setQuoteSigner`. |
-| 0.45.0 | The native HyperCore withdrawal routes are gone. |
+Releases with no change for trading or market-making integrations: 0.202.0, 0.201.0, 0.200.0, 0.198.0, 0.193.0 and
+0.189.0 (0.193.0 and 0.189.0 add only app fields, such as badges and trading rewards).
+
+## 0.203.0
+
+December 18, 2026
+
+**Breaking**
+
+- Vault signatures use the EIP-712 name and version of the deployment they target (`eip712_name`,
+  `eip712_version` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment)). Recreate clients after a
+  vault switch. A quote from another deployment needs a fresh quote before you sign it.
+- Trade and HyperCore exit recovery check the saved wallet on every request. Keep the record if recovery fails: a
+  missing account proof never shows that a trade or transfer failed.
+- `recoverWalletApproval` refuses a record from another deployment with `RecordScopeError`. Read the new vault's
+  approval before asking for another permit.
+
+**Added**
+
+- `onRecord` on `grantVaultAgent` and `revokeVaultAgent` saves a `VaultAgentRecord` before sending. After a lost
+  response, `recoverVaultAgent(record)` finds the operation. When it returns `undefined`, the request can still
+  arrive: keep the record and read again
+  ([Agent wallets](/hyperliquid/agent-wallets#manage-vault-agents)).
+- `signRunOffClaim` returns `operationId` before you send the claim, and takes `expectedAmount` to stop when the
+  amount changed.
+
+## 0.199.0
+
+December 17, 2026
+
+**Changed**
+
+- [List quote history](/hyperliquid/api-reference/makers/list-quote-history) lists the last 48 hours of quotes.
+  An earlier `from` is still answered: items start at `items_from`, `notice` is `BEFORE_RETENTION`, and
+  `retention_hours` says how far back history goes. `fill_rate` still covers the whole period.
+
+## 0.197.0
+
+December 16, 2026
+
+**Breaking**
+
+- After a refused `withdraw` or `sendWithdrawal`, check `normalizeError(error).mayStillRun`. When it is `true`, call
+  `resend()` on that error until the outcome is known. Never sign a second withdrawal under the same key
+  ([Resend a withdrawal](/hyperliquid/sdk/resume-and-retry#withdrawal)).
+- A custom `fetch` or proxy must keep the `X-Totalis-Payout-Nonce` response header. Without it the SDK cannot
+  check the wallet and leaves a withdrawal pending.
+- An entry funded partly from the vault can be refused `409 INSUFFICIENT_CASH` when another transfer takes that
+  cash first. Nothing was sent. Refresh balances and plan the funding again.
+- A new withdrawal can be refused `ACTION_IN_FLIGHT` while a Combo waits for its maker.
+
+**Added**
+
+- `bookPreview` takes `exit: { position, orders }` on a market sale, and `netSaleUnits` forecasts proceeds below one
+  cent. Single orders only.
+
+**Fixed**
+
+- When an entry needs both a HyperCore bridge and a new USDC approval, `prepareEntryFunding` and `openPosition` ask
+  for the bridge signature first. Declining it skips the permit prompt.
+- `settleSingleOrder` and `singleOrderOutcome` count the shares a partial IOC actually traded.
+- When an entry passes its maker deadline before the venue records the outcome, `GET /v1/me/balances` answers
+  `UNKNOWN`. Read again before moving funds.
+
+## 0.196.0
+
+December 16, 2026
+
+**Fixed**
+
+- `openPosition` and the other flows that wait for a quote take a quote that venue-time uncertainty was hiding as
+  soon as a later time sample shows it is still listed.
+
+## 0.195.0
+
+December 15, 2026
+
+**Breaking**
+
+- Connected clients sign with venue time, not the device clock. When no fresh time is known, the SDK reads
+  `GET /v1/time` before signing, and throws `VenueTimeUnavailableError` (`VENUE_TIME_UNAVAILABLE` in
+  `normalizeError`) when it cannot. A proxy must pass `GET /v1/time` with `Cache-Control: no-store` and answer from
+  the same URL ([Environments](/hyperliquid/sdk/overview#environments)).
+- Makers that share a published quote store across processes: pause new quotes and let open quotes and confirms
+  finish before upgrading the group. Keep one nonce allocator per signing key.
+
+**Added**
+
+- `clock` on `createTotalis`, `createMaker` and `signInWithWallet`. Pass `clock: totalis.clock` to share one venue
+  clock between clients.
+
+## 0.194.0
+
+December 15, 2026
+
+**Fixed**
+
+- A maker's `CONFIRM` answered `CANCELLED` means the acceptance ended without a fill. The taker's cash falling short
+  is one cause. A quote withdrawn before the answer arrived is another.
+
+## 0.192.0
+
+December 15, 2026
+
+**Breaking**
+
+- An entry accept that draws no wallet is refused at once with `409 INSUFFICIENT_CASH` when the account's free vault
+  cash does not cover the stake. Nothing is admitted and the maker is not asked. It used to wait out the maker's
+  confirm window and end `TIMED_OUT`.
+
+**Changed**
+
+- A maker's `CONFIRM` of an acceptance whose taker can no longer cover the stake answers `CANCELLED`. Nothing
+  filled, and it does not count as the maker's refusal.
+
+## 0.191.0
+
+December 15, 2026
+
+**Fixed**
+
+- Aborting `fundCore`, `withdrawFromCash` or `continueWithdrawal` during balance checks or signing stops before
+  anything new is sent or saved.
+
+## 0.190.0
+
+December 14, 2026
+
+**Breaking**
+
+- `campaignComboScore` takes the campaign's `scored_by` (`STAKE` or `PAYOUT`). Campaigns carry `scored_by`.
+
+## 0.188.0
+
+December 14, 2026
+
+**Breaking**
+
+- Cash-out RFQs can get `TRANSFER` bids (`TransferQuote`) from makers that don't back the position. A `CashoutBid`
+  is a `SellBackQuote` or a `TransferQuote`: check `kind` before reading `signing.sell_back`.
+
+**Added**
+
+- `cashOut`, `signCashout`, `bestBid` and `netCashout` take either kind. `cashoutTransferTypedData` builds
+  `CashoutTransfer`.
+- `maker.bid` works on any cash-out that reaches the maker. `maker.buyer()` and `buyerTransactions` fund and withdraw
+  the vault balance that pays for transfers ([Cash-outs](/hyperliquid/guides/market-making#cash-outs)).
+
+## 0.187.0
+
+December 14, 2026
+
+**Changed**
+
+- `createRfq` refuses an entry stake over the account's wallet USDC and free vault cash, less pending holds, plus the
+  free HyperCore USDC one accept can bridge from a single source, with `409 INSUFFICIENT_BALANCE` naming `/stake`. No
+  maker sees the RFQ.
+
+## 0.172.0
+
+December 7, 2026
+
+**Added**
+
+- Makers can use a [separate quote signer](/hyperliquid/agent-wallets#quote-signer-for-market-makers).
+  `openMakerVaultTransaction` takes an optional signer address, and `controller()` builds `setQuoteSigner`.
+
+## 0.161.0
+
+December 4, 2026
+
+**Breaking**
+
+- `/v1/stream` requires a cursor on every subscription.
+- `createTotalis` and `createMaker` need `rfq:read` and `quote:read` to load state over HTTP.
+- For `TotalisStream`, pass `cursor` or `load` ([Streams and helpers](/hyperliquid/sdk/streams)).
+
+## 0.125.0
+
+November 26, 2026
+
+One call per action, and no quote timing.
+
+**Breaking, for takers**
+
+- A quote stays takeable while it is listed. `acceptBefore()`, `openPosition`'s `refreshMs` and the UI adapter's
+  `secondsLeft` are gone.
+- A `Chooser` is `(quotes) => quote`, with no clock argument. `watchQuotes` listeners get only the quotes.
+- After a refused, declined or timed-out accept, `openPosition` takes the next best quote within `quoteTimeoutMs`,
+  up to `maxAttempts`. `cashOut` takes the next bid when its bid was just replaced, and takes `maxAttempts`.
+- `bestBid(minPrice?)` takes no minimum life.
+- Quotes lead with `payout` (entry) or `price` (bid). The signed terms move under `signing`: `quote.entry` is
+  `quote.signing.entry`, and `quote.sell_back` is `quote.signing.sell_back`.
+- `netCashout(bid, position)` takes the bid itself and the `position` of the position read.
+- The accept body is only `{ taker_signature }`. A vault shortfall is drawn from the wallet's USDC approval
+  ([Wallet approval](/hyperliquid/sdk/trading#wallet-approval)). `EntryFunding`, the `funding` option of
+  `openPosition`, `signEntry`'s funding and `PreparedEntryFunding.funding` are gone.
+- `openPosition` and `prepareEntryFunding` sign a permit when the approval left is short. `signEntry` without
+  `prepared` throws `WalletApprovalError` `INSUFFICIENT_APPROVAL` instead. A failed wallet-funded entry names
+  `INSUFFICIENT_APPROVAL` or `INSUFFICIENT_WALLET_USDC` in the acceptance's `reason`.
+- RFQs have no intents: `openPosition` drops `intent`, and `intent_id` and `intent_generation` are gone.
+- A builder code needs no partner signature. Create RFQ drops `builder_authorization_expiry` and
+  `builder_signature`, and `openPosition` takes `builderCode` alone
+  ([Builder codes](/hyperliquid/build/builder-codes#how-a-code-counts)). `rfqLegsInOrder` (`.../partner`) gives the
+  leg order create RFQ requires.
+- RFQ responses carry no clocks. The accept answers `{ status, acceptance_id, operation_id?, reason? }`. Get
+  acceptance drops `deadline`, `fund_by` and `server_time` and adds `confirm_within_ms`. List quotes drops
+  `server_time`. Quotes carry no `accept_before`.
+- An entry's HyperCore bridge goes once the accept answers `ACCEPTED`, within `fundWindowMs`. `sendAcceptance` reads
+  nothing after the answer, and `recoverAcceptance` never sends a bridge: an unsent one is discarded. The result's
+  `outcome` is an `AcceptOutcome`.
+- Cancel RFQ takes no `Idempotency-Key`.
+- `issueApiKey` takes `preset: "TAKER"` or `"MAKER"` in place of `scopes` ([API keys](/hyperliquid/sdk/trading#api-keys)).
+- An RFQ stays open while the taker's account stream is connected, until its `expires_at` at the latest. Opening
+  more RFQs than the open-RFQ limit closes the oldest ([Limits](/hyperliquid/limits-and-fees#rfqs-and-quotes)).
+- `getMarketHistory` and `GET /v1/markets/{outcome_id}/history` are gone: read
+  [Get chart](/hyperliquid/api-reference/markets/get-chart).
+
+**Breaking, for makers**
+
+- `quote(rfq, { payout })` and `bid(rfq, { price })` send only the price and return `{ quoteId }`. `lifetimeSeconds`
+  and `salt` are gone.
+- The SDK confirms accepts of what it published, with `lastLook` to decline, `autoConfirm` and `onConfirmError`.
+- The quote lease (`keepQuoteLease`, `renewQuoteLease`, `releaseQuoteLease`) and `AcceptancePendingError` are gone.
+  `quote` and `bid` wait for a pending accept, then publish.
+- The maker's confirm answers `{ quote_id, rfq_id, status, operation_id? }`. Its `deadline` comes with
+  `QUOTE_ACCEPTED`.
+- A cash-out RFQ names its owner `taker` and drops `legs_hash`, `leg_state`, `decision_block` and
+  `decision_read_gas`. `maker.bid` takes an optional `legState`, and `createMaker({ chain })` adds
+  `readCashoutPosition(rfq)` ([Quote](/hyperliquid/sdk/making#quote)).
+
+**Renamed fields** (contracts 275 and 276, enum values unchanged)
+
+- `reason` for why something ended, `amount` for USDC amounts, `status` for lifecycle, `freshness` for read
+  freshness, `kind` for stream subscriptions, webhook events and pictures.
+- `controller` and `signer` for the maker's wallet and a key's signer.
+- Re-sign a stored `SignedDeposit`, `SignedWalletApproval`, `SignedCoreExit`, `SignedReturnToCore` or run-off claim.
+  HyperCore exits and run-off claims send a flat body with no `account` or `to`.
+- A position read through `/v1/me` leaves out the maker-only `owner_username`, `opened_via`, `maker_pnl` and
+  `maker_result`.
+
+**Added**
+
+- `cancelAllQuotes()`, and a maker's `close()` cancels all open quotes and returns a promise. Acceptances awaiting
+  your confirm stay live until their `deadline`: answer them first ([Make markets](/hyperliquid/sdk/making)).
+- `deposit({ amount })` ([Deposit](/hyperliquid/sdk/trading#deposit)). `deposit`, `signDeposit` and `returnToCore`
+  work with an API key.
+- `legsHash`, `readLegState` and `legStateReadGas`.
+- `GET /v1/markets` takes `combo=OPEN`, `listMarkets(filters)` pages it, and `combo.status` closes with
+  `EVENT_PASSED`; games in play stay open until the resolution backstop ([Find Combo markets](/hyperliquid/sdk/trading#find-combo-markets)).
+
+## 0.93.1
+
+November 12, 2026
+
+- React Native 0.81 or later (Expo SDK 54 or later) is supported. Import `react-native-get-random-values` before the
+  SDK ([Runtimes](/hyperliquid/sdk/overview#runtimes)).
+- `createPartnerServer` refuses to run in a React Native app, as in a browser.
+
+## 0.88.0
+
+November 9, 2026
+
+**Breaking**
+
+- Cash-outs became sell-backs by the backing maker only. 0.188.0 brought `TRANSFER` bids back.
+
+<Accordion title="Earlier releases">
+
+**0.81.0** (November 5, 2026). `readComboCash()` answers the most one Combo can stake now (`allowance`) and the
+HyperCore USDC to offer (`offeredCore`) ([How much one Combo can stake](/hyperliquid/sdk/trading#how-much-one-combo-can-stake)).
+
+**0.77.0** (November 3, 2026). `openPosition` signs the funding first and chooses the quote last.
+`prepareEntryFunding` and `signEntry({ quote, prepared })` let your own flow do the same
+([Resume and retry](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)).
+
+**0.76.0** (November 3, 2026). Vault agents: `agent` in `createTotalis`, `grantVaultAgent`, `revokeVaultAgent`,
+`vaultAgents` and `agentGrantTypedData` ([Agent wallets](/hyperliquid/agent-wallets#vault-agent-for-trading)).
+`createRfq` refuses two legs from one question and legs with no `chance`.
+
+**0.65.2** (October 20, 2026). The first release on public npm, under Apache-2.0 and the name
+`@totalis/hip4-client`. Change your imports from `@totalistrading/hip4-client`.
+
+**0.65.0**. `Operation` carries `failure_reason`, and `entryFailure(record, operation)` names why an entry did not
+trade ([Why an entry did not trade](/hyperliquid/sdk/trading#why-an-entry-did-not-trade)).
+
+**0.63.0**. `signEntry` and `openPosition` throw `INSUFFICIENT_FUNDS` when the wallet is known to fall short.
+`issueApiKey` refuses a challenge whose scopes differ from the request.
+
+**0.61.0**. `listApiKeys`, `revokeApiKey`, `QUOTING_BOT_SCOPES`, `COLLATERAL_SCOPES` and `examples/onboard.mjs`.
+
+**0.57.0**. A resumed account stream is `live` only after its replay is applied. An unread balance throws
+`BalanceUnknownError`, and a Core exit on a deployment without HyperCore exits throws `ExitUnavailableError`.
+
+**0.55.0**. Cash-out RFQs carry `net_stake` and `payout`.
+
+**0.54.0**. Anonymous reads refuse query parameters they do not take (`400 INVALID_QUERY`).
+
+**0.50.0**. `getVolumeLeaderboard` needs a signed-in session.
+
+**0.45.0**. The native HyperCore withdrawal routes are gone.
+
+</Accordion>

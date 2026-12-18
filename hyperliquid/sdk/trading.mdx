@@ -68,7 +68,8 @@ if (opened.operationId) {
 }
 ```
 
-Legs go in strictly ascending `outcome_id` order. `openPosition` returns once a maker answers. An accepted entry
+Pass the legs in any order: the SDK sorts them by numeric `outcome_id`, the order the API requires. `openPosition`
+returns once a maker answers. An accepted entry
 is not open yet: `waitForOperation` ends `COMMITTED` when it opened, or `REVERTED` or `EXPIRED_UNEXECUTED` when
 nothing traded ([Why an entry did not trade](#why-an-entry-did-not-trade)).
 
@@ -84,10 +85,15 @@ nothing traded ([Why an entry did not trade](#why-an-entry-did-not-trade)).
 
 When it gives up without a fill, `openPosition` cancels the RFQ. If the last accept was refused because its
 quote was no longer valid, it throws that `ApiError`: `QUOTE_REPLACED` (the maker replaced it) or
-`QUOTE_EXPIRED` (it lapsed before the accept arrived). Who decides each status, and what to do next:
+`QUOTE_EXPIRED` (it lapsed before the accept arrived). Any other refusal is thrown at once, without trying another
+quote. `503 EXECUTION_BACKLOG_FULL` means nothing was created: wait `Retry-After`, then call `openPosition` again
+for a fresh quote. The common one is `409 INSUFFICIENT_CASH`: free vault cash does not cover the stake and the entry draws no
+wallet, or another transfer took the vault cash first. Nothing was sent to the maker. Refresh balances, then
+deposit, approve the wallet, or stake less. Who decides each status, and what to do next:
 [Errors](/hyperliquid/errors#acceptance-outcomes).
 
-The result also carries `rfqId`, `acceptanceId`, `quoteId`, `positionId`, the signed entry `record`, and
+The result also carries `rfqId`, `acceptanceId`, `quoteId`, `positionId`, `entry` (the signed entry terms), the
+entry `record`, and
 `bridged` and `bridging` for an entry that bridged cash from HyperCore
 ([Entry records](/hyperliquid/sdk/resume-and-retry#entry-records-and-the-bridge)).
 
@@ -104,8 +110,8 @@ The result also carries `rfqId`, `acceptanceId`, `quoteId`, `positionId`, the si
    again, up to `maxAttempts` accepts. Makers replace quotes as their prices move, so this step keeps a slow
    wallet from losing the trade.
 
-Funding comes from free vault cash first, then the wallet, then a bridge of `core`, leaving 0.05 USDC for the
-bridge's gas.
+Funding comes from free vault cash first, then the wallet, then a bridge of `core`, leaving `bridgeGasBuffer` on
+HyperCore for the bridge's gas ([Limits](/hyperliquid/limits-and-fees)).
 
 ### Options
 
@@ -136,7 +142,7 @@ const sale = await totalis.cashOut({ positionId });
 if (sale.operationId) await totalis.waitForOperation(sale.operationId);
 ```
 
-`cashOut` picks a bid with `bestBid()` (the highest price; a sell-back before a transfer at the same price), has
+`cashOut` picks a bid with `bestBid()` (the highest gross price; a sell-back before a transfer at the same price), has
 the owner or its [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) sign it, and sends the accept. A
 bid is a `SellBackQuote` from the maker that backs the position or a `TransferQuote` from another maker
 (`CashoutBid` is either). `cashOut` signs either kind. After a transfer, a retry takes only another transfer.
@@ -144,11 +150,17 @@ bid is a `SellBackQuote` from the maker that backs the position or a `TransferQu
 | Option | Default | Does |
 | --- | --- | --- |
 | `positionId` | | The position to sell |
-| `maxAttempts` | 4 | The most accepts sent. If the bid was just replaced, it takes the next one. |
-| `quoteTimeoutMs` | | No bid within it ends the call |
-| `choose`, `collectMs` | | As for `openPosition`. `bestBid(minPrice)` takes only bids paying at least `minPrice`. |
+| `maxAttempts` | 4 | The most accepts sent. If the bid was just replaced, it takes the next one at no lower a price. |
+| `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable bid. None in time ends the call. |
+| `choose`, `collectMs` | `bestBid()`, 1,000 | As for `openPosition`. `bestBid(minPrice)` takes only bids paying at least `minPrice`. |
+| `onSigned` | | Awaited with the signed record before it is sent. Persist it to [recover](/hyperliquid/sdk/resume-and-retry#entry-and-cash-out). |
+| `signal` | | An `AbortSignal` that stops the call |
 
 A decline or a timeout ends it. `status` reads as for `openPosition`. `ACCEPTED` queues the sale as `operationId`.
+
+A sell-back pays the profit fee and a transfer does not, so the highest gross price is not always the most the
+owner keeps. To take the most after fees, pass your own `choose` that ranks bids by
+[`netCashout`](#watch-quotes-yourself).
 
 ## Withdraw
 
@@ -163,6 +175,11 @@ await totalis.withdraw({
 `withdraw` signs, in one go, the `Exit` for any part of the amount the wallet is short of and the USDC payout.
 It resolves at `PAYOUT_COMMITTED`. After a restart, `waitForWithdrawal(withdrawalId)` follows it. With an unread
 balance, it throws `BalanceUnknownError` before anything is signed.
+
+- A refused withdrawal can still pay. Check `normalizeError(error).mayStillRun` and call `resend()` on the error,
+  never a new withdrawal ([Errors](/hyperliquid/sdk/resume-and-retry#errors)).
+- `409 ACTION_IN_FLIGHT` means an earlier pending trade or transfer is using the account's cash. Nothing was
+  created. Read the balances once it ends and try again.
 
 ## Deposit
 
@@ -218,7 +235,8 @@ for await (const market of totalis.listMarkets({ combo: "OPEN", eligibility: "EN
 The filters apply after paging, so a page can be short or empty while `has_more` is true; `listMarkets` reads on until it
 is `false`.
 
-Both states are live. `combo.status` opens when the event is within 7 days. It closes with
+Both states are live. `combo.status` opens when the event is within the window on
+[Limits](/hyperliquid/limits-and-fees). It closes with
 `reason: "EVENT_PASSED"` once the event starts (a game's kickoff, a policy decision) or its result can be known.
 Makers refuse such a leg, so a game is not offered in play.
 
@@ -292,9 +310,9 @@ await totalis.openPosition({ legs, stake, cash, core: cash.offeredCore });
 | `wallet` | The wallet's HyperEVM USDC, less what pending work has reserved |
 | `core` | HyperCore spot USDC less its hold |
 | `coreMode` | `STANDARD`, `UNIFIED` or `PORTFOLIO_MARGIN`. A Portfolio Margin account offers no HyperCore cash. |
-| `setupFee` | Whether a bridge from HyperCore still pays Hyperliquid's one-time 1 USDC setup fee |
+| `setupFee` | Whether a bridge from HyperCore still pays Hyperliquid's one-time account setup fee |
 | `offeredCore` | The HyperCore USDC to pass as `core`: `core`, less the setup fee while it is owed |
-| `allowance` | `vault` + `wallet` + what a bridge can move of `offeredCore`: all of it less 0.05 USDC for the bridge's gas, and nothing when that leaves less than zero |
+| `allowance` | `vault` + `wallet` + what a bridge can move of `offeredCore`: all of it less `bridgeGasBuffer` for the bridge's gas, and nothing when that leaves less than zero |
 
 Amounts are atomic USDC. An unread field is `null`, never zero, and makes `allowance` `null` too. Pass the read
 as `cash` and `offeredCore` as `core`, so `openPosition` plans from the numbers you showed.
@@ -306,9 +324,10 @@ Before anything is sent, while planning the funding, `openPosition` cancels the 
 | `code` | Meaning |
 | --- | --- |
 | `BALANCE_UNKNOWN` | The vault balance, or a HyperCore balance the plan needs, is not current. Read it again. |
-| `INSUFFICIENT_FUNDS` | Vault cash, wallet USDC and `core` (less 0.05 USDC) do not cover the stake. The message names the shortfall. |
+| `INSUFFICIENT_FUNDS` | Vault cash, wallet USDC and `core` (less `bridgeGasBuffer`) do not cover the stake. The message names the shortfall. |
 
 A permit the approval needs can throw `WalletApprovalError` ([codes](/hyperliquid/sdk/resume-and-retry#wallet-approval)).
+A refusal from the venue, such as `409 INSUFFICIENT_CASH`, is thrown as `ApiError` ([Open a position](#open-a-position)).
 
 After it is accepted, an operation that ends `REVERTED` or `EXPIRED_UNEXECUTED` traded nothing. `entryFailure`
 names the message to show:
@@ -346,8 +365,8 @@ To show quotes as they arrive instead of letting `openPosition` choose:
 const stop = totalis.watchQuotes(rfqId, (quotes) => render(quotes));
 ```
 
-The listener gets the RFQ's listed quotes, oldest first, on each change, and `[]` while the stream is down. A
-quote stays takeable while it is listed, so show it until it leaves the list.
+The listener gets the RFQ's takeable quotes, oldest first, on each change. It gets `[]` while the stream is down
+or the venue's time is unknown. A quote stays takeable while it is listed, so show it until it leaves the list.
 
 | On a quote | Is |
 | --- | --- |
@@ -368,3 +387,62 @@ const net = (bid: CashoutBid) => netCashout(bid, position); // atomic USDC, or n
 
 To take a quote yourself, see
 [Advanced: custom signing and recovery](/hyperliquid/sdk/resume-and-retry#entry-and-cash-out).
+
+## Singles on the order book
+
+A single can also trade on HyperCore's own order book. The SDK signs the order and sends it straight to
+Hyperliquid: Totalis never sees it. Every `placeSingle` order carries the Totalis builder fee
+([Limits and fees](/hyperliquid/limits-and-fees)), so the account approves that fee once first.
+
+```ts
+import {
+  approveHyperliquidAgent, approveTotalisBuilder, cancelSingles, hyperliquidNetwork, placeSingle,
+  readSingleOrder, readTotalisBuilderFee, totalisBuilder,
+} from "@totalis/hip4-client";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+const network = hyperliquidNetwork(999); // HyperCore mainnet
+const wallet = privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`);
+
+// Once, signed by the account's own wallet.
+if (await readTotalisBuilderFee(network, wallet.address) < totalisBuilder.maxFeeDecibps) {
+  await approveTotalisBuilder(wallet, network);
+}
+const agent = privateKeyToAccount(generatePrivateKey()); // a fresh Hyperliquid agent; store its key
+await approveHyperliquidAgent(wallet, network, agent.address, "my-bot");
+
+// Then the agent signs orders and cancels.
+const { signed, answer } = await placeSingle(agent, network, {
+  outcomeId: "1209", side: "YES", buy: true, price: "0.42", shares: 100, tif: "Gtc",
+});
+const cloid = signed.action.orders[0].c; // keep it to find the order if the answer is lost
+
+const status = answer.kind === "unknown" ? await readSingleOrder(network, wallet.address, cloid) : null;
+if (answer.kind === "resting" || status?.status === "open") await cancelSingles(agent, network, [{ outcomeId: "1209", side: "YES", cloid }]);
+```
+
+| Function | Does |
+| --- | --- |
+| `approveTotalisBuilder(wallet, network)` | Approves the Totalis builder fee for the account. Hyperliquid refuses it from an agent. Skip it when `readTotalisBuilderFee` already reaches `totalisBuilder.maxFeeDecibps`. |
+| `approveHyperliquidAgent(wallet, network, agent, name)` | Approves a Hyperliquid [agent wallet](/hyperliquid/agent-wallets#hyperliquid-agent-for-the-order-book) under `name`. Approve a fresh key every time. |
+| `placeSingle(signer, network, order)` | Signs one order with the account or its agent and sends it. `answer.kind` is `resting`, `filled` (with `shares` and `averagePrice`), `refused` (with Hyperliquid's `error`) or `unknown`. |
+| `placeSingleIoc(signer, network, request)` | A market order with a saved record (`SingleOrderRecord`), placed at most once per `intentId` across reloads. Settle it with `settleSingleOrder`. |
+| `totalis.settleSingleOrder(record, { info?, signal? })` | Settles a saved `SingleOrderRecord` (the IOC's terms and `cloid`, saved before signing) from Hyperliquid's evidence and returns a `SingleOrderOutcome` |
+| `cancelSingles(signer, network, targets)` | Cancels resting orders, all by `cloid` or all by `oid` |
+| `readSingleOrder(network, account, id)` | Hyperliquid's status of one order by `cloid` or `oid`. `null` is a hint that Hyperliquid holds none, never proof the order did not land. |
+| `outcomeCoin(outcomeId, side)`, `outcomeAsset(outcomeId, side)` | HyperCore's coin name and asset ID for one side: coin `#` then `outcome_id * 10`, plus 1 for `NO`; asset `100000000 + outcome_id * 10 + side`, where `YES` is 0 and `NO` is 1 |
+| `hyperliquidNetwork(chainId)` | The Hyperliquid network for a deployment's `chain_id` |
+
+An order takes:
+
+| Field | Is |
+| --- | --- |
+| `outcomeId`, `side` | The market and `YES` or `NO` |
+| `buy` | `true` buys the side's shares. `false` sells shares already held. |
+| `price` | USDC per share as text, above 0 and below 1, at most 5 significant figures |
+| `shares` | Whole shares. Each pays 1 USDC if its side wins. |
+| `tif` | `Gtc` rests what does not fill (default), `Ioc` cancels it, `Alo` only ever rests |
+| `cloid` | Your 16-byte hex client order ID. The SDK makes one when you leave it out. |
+
+Hyperliquid's own rules apply to these orders: its tick and lot sizes, nonces, rate limits and agent pruning
+([Hyperliquid API docs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api)).

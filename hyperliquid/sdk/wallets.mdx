@@ -33,7 +33,12 @@ has the wallet sign it, and returns the session. Outside a browser, pass `origin
 header on every request on the session:
 
 - A partner's wallet uses the partner's registered origin.
-- A maker uses the Totalis app's origin: `https://app.totalis.trade`.
+- A maker, or an app account granting an [agent wallet](/hyperliquid/agent-wallets), uses the Totalis app's origin:
+  `https://app.totalis.trade`.
+
+A partner signing users in from its own servers passes `serverKey` (its `tpk_` key) too. The sign-in is then
+rate limited per partner rather than per source address, and the wallet still signs. Pass `clock` to share a
+client's venue clock.
 
 ## Admit a wallet
 
@@ -60,6 +65,9 @@ import { createPartnerServer } from "@totalis/hip4-client/partner";
 const partner = createPartnerServer({ environment: "production", serverKey: process.env.TOTALIS_PARTNER_KEY! });
 await partner.admitWallet(address, consent);
 ```
+
+The same client reads your partner data: `report`, `fills`, `webhookEvents` and `accountValue`
+([Builder codes](/hyperliquid/build/builder-codes), [Webhooks](/hyperliquid/build/webhooks)).
 
 `signAdmissionConsent` takes an optional `lifetimeSeconds`. `createPartnerServer` refuses to run in a browser or
 a React Native app, so the server key cannot leak there. See [Partner frontend](/hyperliquid/build/partner-frontend).
@@ -97,8 +105,14 @@ your own app is `EXTERNAL` and can use it.
 | `totalis.vaultAgents()` | The account's live agents, each with `valid_until` and `nonce`. An async generator: read it with `for await`. Needs a session, not an API key. |
 | `createTotalis({ ..., signer, agent })` | The agent signs `TakerAccept`, `SellBack`, `CashoutTransfer` as seller, and an `Exit` to the account's wallet or HyperCore, in place of `signer`. `signer` names the account and signs the rest. |
 
-`agent` takes the same signer shapes as `signer`. Its grant rules, risk and a server-side setup are on
+`agent` takes the same signer shapes as `signer`. Its grant rules and risk are on
+[Agent wallets](/hyperliquid/agent-wallets#vault-agent-for-trading), and a partner's server-side setup on
 [Vault agents](/hyperliquid/build/partner-frontend#vault-agents).
+
+| Recovery | Does |
+| --- | --- |
+| `onRecord` on `grantVaultAgent` or `revokeVaultAgent` | Saves a `VaultAgentRecord` before anything is sent |
+| `recoverVaultAgent(record)` | Finds the operation of a grant or revoke whose response was lost. `undefined` means the request could still arrive: keep the record. |
 
 ## Issue a key from a session
 

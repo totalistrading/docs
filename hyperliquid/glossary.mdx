@@ -13,9 +13,9 @@ A combo is made of legs, priced by an RFQ and filled by an acceptance of a quote
 | HIP-4 | Hyperliquid's outcome markets. A market usually resolves fully `YES` or `NO`, but can resolve to a fraction, so each side pays part. |
 | Market | One HIP-4 outcome (`outcome_id`) with a `YES` and a `NO` side. |
 | Leg | One outcome and one side: `{ "outcome_id": "1209", "side": "YES" }`. Two or more legs make a combo. |
-| Combo | One position on several legs. It pays its `payout` times the product of its legs' results: all of it if every leg wins, nothing if one loses, part if a leg resolves to a fraction. Each leg pays `result_numerator / result_denominator` ([Settlement](/hyperliquid/guides/trading#settlement)). The contracts and the signing domain (`TotalisParlay`) still call it a parlay. |
+| Combo | One position on several legs. It pays its `payout` times the product of its legs' results: all of it if every leg wins, nothing if one loses, part if a leg resolves to a fraction. Each leg pays `result_numerator / result_denominator` ([Settlement](/hyperliquid/guides/trading#settlement)). The contracts and the vault's signing domain name still call it a parlay: `TotalisParlay`, unless [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) returns another `eip712_name`. |
 | Position | A filled trade on-chain: legs, stake, payout, owner and backing maker. An entry's `position_id` is its accepted `quote_id`. |
-| Stake, payout | Stake: what the taker pays, before the entry fee (`taker_fee_bps`). Payout: what the position pays if every leg wins, before the profit fee (`fee_bps`). |
+| Stake, net stake, payout | Stake: what the taker pays, entry fee included. Net stake (`net_stake`): the stake less the entry fee (`taker_fee_bps`). Payout: what the position pays if every leg wins, before the profit fee (`fee_bps`). |
 | Settlement, claim | Grading a resolved position, then paying its winnings into the owner's vault balance. Totalis runs both. |
 
 ## Trading flow
@@ -26,7 +26,7 @@ A combo is made of legs, priced by an RFQ and filled by an acceptance of a quote
 | Maker | A market maker (`maker_id`) that quotes, confirms and backs positions from its maker vault. |
 | Controller | The wallet that opened the maker. It approves maker API keys, sets the quote signer and withdraws maker collateral. |
 | Quote signer | The address that signs maker confirmations. It defaults to the controller. A bot can use a [separate quote signer](/hyperliquid/agent-wallets#quote-signer-for-market-makers), the maker's agent wallet. |
-| RFQ | Request for quote. `ENTRY` prices new legs for a stake; `CASHOUT` prices an existing position. |
+| RFQ | Request for quote. `ENTRY` prices new legs for a stake; `CASHOUT` prices an existing position. `status`: `OPEN`, then `ACCEPTED` (a quote was accepted and confirmed), `CANCELLED` (you cancelled it, or Totalis closed it early because your stream went quiet or you opened more RFQs than you can hold), `EXPIRED` (it reached `expires_at` with no accepted quote), `DECLINED` (every maker that could answer declined) or `FAILED` (the accepted trade did not execute: it reverted on chain or expired before it was sent; `reason` says why). |
 | Quote | A maker's unsigned offer on one RFQ: `entry` terms (a `payout`), or `sell_back` or `transfer` terms (a `price`). |
 | Acceptance | The record of one accept on one quote, named by the accept's `Idempotency-Key` (`acceptance_id`). A quote has at most one. |
 | Confirm | The maker's answer to an acceptance before its `deadline` ([confirm deadline](/hyperliquid/limits-and-fees)): `CONFIRM` with a signature, or `DECLINE`. |
@@ -49,7 +49,7 @@ A combo is made of legs, priced by an RFQ and filled by an acceptance of a quote
 
 | Term | Meaning |
 | --- | --- |
-| Wallet | The account's wallet. It approves the account's keys and signs its trades. `wallet_kind` on `GET /v1/me`: `EMBEDDED` for a wallet embedded in the Totalis app, `EXTERNAL` for one that signs in on a partner's site, including a wallet embedded in the partner's own app. Only `EMBEDDED` wallets have their vault cash swept to HyperCore in the background. |
+| Wallet | The account's wallet. It approves the account's keys and signs its trades. `wallet_kind` on `GET /v1/me`: `EMBEDDED` for a wallet embedded in the Totalis app, `EXTERNAL` for an account that signs in with its own wallet, in the Totalis app or on a partner's site, including a wallet embedded in the partner's own app. Only `EMBEDDED` wallets have their vault cash swept to HyperCore in the background. |
 | Wallet session | A bearer token from a wallet's Sign-In with Ethereum, bound to the origin it signed in from: the Totalis app's origin for a maker, or a partner's registered origin. Lifetime limits are on [Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners). See [Your users' own wallets](/hyperliquid/build/partner-frontend#sessions). |
 | Agent wallet | A key a wallet authorizes to sign for it, so a bot never holds the key that can withdraw. Hyperliquid calls it an API wallet. Totalis has a vault agent for trading and a quote signer for makers. Singles on the HyperCore order book use Hyperliquid's own agent ([Agent wallets](/hyperliquid/agent-wallets)). |
 | Vault agent | A key the account's wallet approved with an `AgentGrant`. Until the grant ends it signs the account's entry accepts, cash-outs and moves of vault cash back to the account. The Totalis equivalent of a Hyperliquid API wallet. See [Agent wallets](/hyperliquid/agent-wallets#vault-agent-for-trading). |

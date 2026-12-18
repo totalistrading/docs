@@ -113,8 +113,9 @@ ERC-1271. Sign-in does not.
 
 <AccordionGroup>
   <Accordion title="Totalis app users on your site">
-    A Totalis app user's wallet is embedded inside the Totalis app (`wallet_kind: EMBEDDED`), so they have no
-    wallet to sign in with on your site.
+    A Totalis app user who signed up with Google, email or X has a wallet embedded inside the Totalis app
+    (`wallet_kind: EMBEDDED`), so they have no wallet to sign in with on your site. One who signed up with their own
+    wallet (`wallet_kind: EXTERNAL`) signs in with it like anyone else.
 
     | They trade through your product with | Attributed to you |
     | --- | --- |
@@ -136,12 +137,15 @@ The SDK calls [Create wallet challenge](/hyperliquid/api-reference/wallet-sessio
 | Lifetime | Fixed maximum and idle limit on [Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners) |
 | Refresh | None. Sign in again. |
 | End | `signOutWallet`. Any later request with the token is `UNAUTHENTICATED`. |
-| API keys | A session can issue, rotate and revoke the account's own `ttk_` keys, for a bot that trades the same account: `totalis.issueApiKey` and `rotateApiKey`, and `revokeApiKey` from `.../api-keys`. |
+| API keys | A session can issue, rotate and revoke the account's own `ttk_` keys, for a bot that trades the same account: `totalis.issueApiKey` and `rotateApiKey`, and `revokeApiKey` from `@totalis/hip4-client/api-keys`. |
 
 A browser sets `Origin` itself. Outside a browser:
 
 1. Pass `origin`, one of your registered origins, to `signInWithWallet` and `signOutWallet`.
 2. Send it as the `Origin` header on every later call and stream (`headers` on `createTotalis`).
+
+To sign users in from your own servers, also pass your server key as `serverKey`. The wallet still signs, the
+origin must be one of yours, and sign-in is then rate limited per partner instead of per source address.
 
 ```js
 const origin = "https://app.example.com";
@@ -153,9 +157,12 @@ const totalis = createTotalis({
 
 ## Origins and CORS
 
-The API answers CORS from your registered origins. Preflights allow `Authorization`, `Content-Type`,
-`Idempotency-Key`, `traceparent` and `X-Totalis-Partner`, and expose `Idempotency-Replayed`, `Retry-After` and
-`X-Request-ID`.
+The API answers CORS from your registered origins.
+
+| Preflight | Headers |
+| --- | --- |
+| Allowed request headers | `Authorization`, `Content-Type`, `Idempotency-Key`, `Privy-Id-Token`, `traceparent`, `X-POSTHOG-SESSION-ID`, `X-Stream-Cursor`, `X-Totalis-Partner` |
+| Exposed response headers | `Age`, `Date`, `Idempotency-Replayed`, `RateLimit-Limit`, `RateLimit-Remaining`, `Retry-After`, `X-Request-ID`, `X-Totalis-Payout-Nonce` |
 
 | You send | Result |
 | --- | --- |
@@ -349,6 +356,7 @@ that moves USDC out of the wallet, out of HyperCore or to another address. The e
 | Several agents | Each device or server can hold its own agent with its own grant. |
 | Signature | An agent signs as a plain key (ECDSA), not a contract wallet. |
 | Refused | An accept, cash-out or `Exit` signed by an agent without a live grant that outlasts the message's expiry is `422 WRONG_AUTHORITY`. Nothing trades. Grant again, or sign with the wallet. |
+| Grant refused | `400 INVALID_REQUEST`: the agent is the account itself, `validUntil` is past or beyond the grant limit, the nonce is not higher than the agent's last, or the key was revoked before. `403 FORBIDDEN`: the wallet controls a maker, or the account is restricted (it may still revoke). `503 FINANCIAL_ACTIONS_DISABLED`: the vault takes only revokes. `429 RATE_LIMITED`: over the grant rate on [Limits](/hyperliquid/limits-and-fees#vault-agents). |
 
 <Warning>
 An agent cannot send cash anywhere but the account's own wallet or HyperCore. It can still spend the account's

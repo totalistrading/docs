@@ -72,7 +72,7 @@ performance. Use the [SDK](/hyperliquid/sdk/making) or API to trade and manage t
 ## Set up
 
 You need USDC for collateral and HYPE for gas on HyperEVM. The wallet that opens the maker becomes its
-**controller**. By default it also signs fills.
+controller. By default it also signs fills.
 
 | Credential | Signs or authenticates |
 | --- | --- |
@@ -98,68 +98,83 @@ the maker, that partner-admitted wallet can still manage the maker but can no lo
 Totalis account. Don't use a wallet with personal positions or vault cash.
 </Warning>
 
-**1. Register the bot from the controller wallet.** [Sign the user in](/hyperliquid/build/partner-frontend#onboard-a-user)
-with your browser `partnerKey` and keep `session` on their device. Use the connected controller as `wallet`
-and set `makerId` to the existing maker ID or `undefined` for a new maker.
+<Steps>
+  <Step title="Register the bot from the controller wallet">
+    [Sign the user in](/hyperliquid/build/partner-frontend#onboard-a-user) with your browser `partnerKey` and keep
+    `session` on their device. Use the connected controller as `wallet` and set `makerId` to the existing maker ID or
+    `undefined` for a new maker.
 
-If you already run a maker from a Totalis app wallet, do steps 1 and 2 yourself. Use `onSession` from
-[Headless](#headless) as `options` instead. Never send the exported key to the bot provider.
+    If you already run a maker from a Totalis app wallet, do steps 1 and 2 yourself. Use `onSession` from
+    [Headless](#headless) as `options` instead. Never send the exported key to the bot provider.
 
-```js
-import { createClient, unwrap } from "@totalis/hip4-client";
-import { controllerTransactions, openMakerVaultTransaction, waitForMaker } from "@totalis/hip4-client/maker";
-import { toTotalisSigner } from "@totalis/hip4-client/signer";
+    ```js
+    import { createClient, unwrap } from "@totalis/hip4-client";
+    import { controllerTransactions, openMakerVaultTransaction, waitForMaker } from "@totalis/hip4-client/maker";
+    import { toTotalisSigner } from "@totalis/hip4-client/signer";
 
-const options = { accessToken: session.access_token, partnerKey };
-const client = createClient("production", options);
-const deployment = unwrap(await client.GET("/v1/deployment"));
-const owner = toTotalisSigner(wallet);
-const controller = await owner.address();
-const call = makerId === undefined
-  ? openMakerVaultTransaction(deployment, controller, signerAddress)
-  : controllerTransactions(deployment, makerId, controller).setQuoteSigner(signerAddress);
-```
+    const options = { accessToken: session.access_token, partnerKey };
+    const client = createClient("production", options);
+    const deployment = unwrap(await client.GET("/v1/deployment"));
+    const owner = toTotalisSigner(wallet);
+    const controller = await owner.address();
+    const call = makerId === undefined
+      ? openMakerVaultTransaction(deployment, controller, signerAddress)
+      : controllerTransactions(deployment, makerId, controller).setQuoteSigner(signerAddress);
+    ```
 
-Send `call` from the controller on HyperEVM and wait for a successful receipt. The SDK builds the transaction
-but does not send it.
+    Send `call` from the controller on HyperEVM and wait for a successful receipt. The SDK builds the transaction
+    but does not send it. A new signer takes effect once the transaction is mined.
+  </Step>
+  <Step title="Give the bot a quoting API key">
+    Still on the device, admit the maker and have the controller approve the key.
 
-**2. Give the bot a quoting API key.** Still on the device, admit the maker and have the controller approve the key.
+    ```js
+    import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
 
-```js
-import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
+    const ready = await waitForMaker(client);
+    if (ready.state !== "READY") throw new Error(ready.state);
+    const keys = createApiKeyClient("production", options);
+    const quoting = await issueApiKey(keys, owner, {
+      maker: ready.makerId, label: "Quoting bot", preset: "MAKER",
+    });
+    ```
 
-const ready = await waitForMaker(client);
-if (ready.state !== "READY") throw new Error(ready.state);
-const keys = createApiKeyClient("production", options);
-const quoting = await issueApiKey(keys, owner, {
-  maker: ready.makerId, label: "Quoting bot", preset: "MAKER",
-});
-```
+    Send `ready.makerId` and `quoting.secret` securely to the bot server. Keep `quoting.key.id` to
+    [manage the key](#manage-keys). [Fund the maker vault](#fund-and-withdraw) before quoting.
+  </Step>
+  <Step title="Start the bot">
+    On the server, wait until [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) shows the
+    user's address as `controller` and the bot's address as `signer`. Pass the bot's signing account as `signer` to
+    [`createMaker`](/hyperliquid/sdk/making#a-minimal-bot). The bot can now quote and confirm while the user is offline.
+  </Step>
+</Steps>
 
-Send `ready.makerId` and `quoting.secret` securely to the bot server. Keep `quoting.key.id` to
-[manage the key](#manage-keys). [Fund the maker vault](#fund-and-withdraw) before quoting.
+#### What the bot can spend
 
-**3. Start the bot.** On the server, wait until [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)
-shows the user's address as `controller` and the bot's address as `signer`. Pass the bot's signing account
-as `signer` to [`createMaker`](/hyperliquid/sdk/making#a-minimal-bot). The bot can now quote and confirm while the user is offline.
-
-**What the bot can spend.** A separate signer cannot withdraw maker collateral or replace itself.
-It can still lose all free collateral through bad fills or buybacks. Keep only the collateral you need.
+A separate signer cannot withdraw maker collateral or replace itself. It can still lose all free collateral
+through bad fills or buybacks. Keep only the collateral you need.
 
 For a hosted bot, skip [transfer bids](#buy-a-position-another-maker-backs) unless the provider
 intends to buy for its own account. The provider controls the signer's balance, any positions it buys by
 transfer and their payouts. Only the signer can withdraw that balance. Changing signers does not move it.
 
-**To disconnect a bot**, have the controller call `setQuoteSigner` with a fresh signer to replace the bot
-or the zero address to disable quoting. Also [revoke the bot's API key](#manage-keys). Changing the signer leaves the API key
-active, and revoking the API key leaves the signer in place. Never reuse a retired signer: its unexpired,
-unused signatures could become valid again.
+#### Disconnect a bot
+
+1. The controller calls `setQuoteSigner` with a fresh signer to replace the bot, or with the zero address to stop
+   all quoting. Every accept of your quotes reverts until a signer is set again.
+2. Keep the old bot answering acceptances until that transaction is mined. After that, acceptances signed for the
+   old signer fail with `QUOTE_SIGNER_CHANGED` and nothing fills.
+3. [Revoke the bot's API key](#manage-keys). Changing the signer leaves the API key active, and revoking the API
+   key leaves the signer in place.
+
+Never set a retired signer again: its unexpired, unused signatures would become valid again. Rotation and the
+other agent wallets are compared on [Agent wallets](/hyperliquid/agent-wallets#quote-signer-for-market-makers).
 
 ### In a browser, once
 
 <Steps>
   <Step title="Sign up">
-    Sign up at [app.totalis.trade](https://app.totalis.trade) with Google or email. Your
+    Sign up at [app.totalis.trade](https://app.totalis.trade) with Google, email or X. Your
     account gets a wallet embedded in the app: that wallet is your maker wallet.
   </Step>
   <Step title="Export the wallet key">
@@ -207,8 +222,9 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     const deployment = unwrap(await client.GET("/v1/deployment"));
     ```
 
-    You need a session only to open and admit your maker and to manage its keys. Your bot runs on its maker key.
-    When a session ends ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)), sign in again the
+    You need a session only to admit your maker and to list or revoke its keys. Opening the maker is a
+    transaction your wallet sends, and creating or rotating a key needs only your wallet's signature. Your bot
+    runs on its maker key. When a session ends ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)), sign in again the
     same way.
   </Step>
   <Step title="Fund your wallet">
@@ -216,11 +232,12 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     sponsored: your wallet pays the gas for every vault transaction.
   </Step>
   <Step title="Open and admit your maker">
-    A wallet opens one maker. **The example below makes the controller sign fills.** For a hosted bot,
+    A wallet opens one maker. The example below makes the controller sign fills. For a hosted bot,
     use the [separate signer example](#use-a-separate-quote-signer) instead.
     If you already opened the maker, skip `send` and start at `waitForMaker`.
     `waitForMaker` waits until Totalis has indexed it, admits it ([Admit maker](/hyperliquid/api-reference/makers/admit-own-maker))
-    and returns its `makerId`.
+    and returns its `makerId`. It keeps waiting while the maker is not indexed, so if the open transaction never
+    landed it never returns: pass a `signal` to give up.
 
     `send` is yours: the SDK builds each `{ chain_id, to, data, value }` and never sends a transaction. With
     viem, `send` is `walletClient.sendTransaction`, then waiting for the receipt.
@@ -340,18 +357,21 @@ A `payout` that could never fill returns `400 INVALID_REQUEST`, with `field_viol
 
 - Price the net stake. The taker fee comes off `stake` before it reaches you, so you risk
   `payout - net stake`.
-- Your newest quote on an RFQ replaces your last one. The taker sees `QUOTE_REMOVED` for the old one.
+- Your newest quote on an RFQ replaces your last one. The taker is shown only the best quote, so the taker's view
+  changes only if the old quote was the one shown.
 - Your quote stays takeable until you replace or cancel it or the RFQ closes, unless Totalis withdraws it.
   Totalis keeps its terms fresh, which gives it a new `quote_id`. Cancelling any of its `quote_id`s cancels the
   live one.
 - Totalis withdraws your quote instead of renewing it if the deployment's fees change (quote again), or after a
   [missed confirm](#missed-confirms).
 - Keep pricing an RFQ until `RFQ_ACCEPTED`, `RFQ_CANCELLED` or `RFQ_FAILED`. It stays open while its taker is
-  connected; `RFQ_CANCELLED` also arrives when the taker disconnects. `expires_at` on `RFQ_CREATED` is the
-  latest it can close ([Limits](/hyperliquid/limits-and-fees) has how long each kind stays open).
+  connected. After the taker's stream drops, it closes with `RFQ_CANCELLED` a while after the disconnect, not at once
+  ([Limits](/hyperliquid/limits-and-fees#rfqs-and-quotes)). `expires_at` on `RFQ_CREATED` is the
+  latest it can close.
 - A quote reserves no collateral. Capacity is checked when you confirm, so quote only what
   `MAKER_QUOTE` in your capital's `actions` covers ([When collateral is checked](/hyperliquid/guides/collateral#when-collateral-is-checked)).
 - A `409 RFQ_NOT_OPEN` means the RFQ closed, a newer one replaced it, or one of its legs settled. Drop it.
+- A `422 STAKE_BELOW_MINIMUM` means the RFQ's stake is now below the deployment's `min_entry_stake`. Drop it.
 - While a taker's acceptance of your live quote waits for your answer, a new quote on that RFQ (entry or
   cash-out) returns `409 STATE_CONFLICT` and changes nothing. Confirm or decline first. Past the acceptance's
   `deadline` it no longer blocks, and your new quote marks it `TIMED_OUT`.
@@ -383,9 +403,12 @@ If a taker's acceptance of your quote passes its `deadline` with no answer, Tota
 published before that deadline. A quote whose acceptance still waits for you stays up. Quotes you publish after
 the deadline are not affected.
 
-To pull your quotes yourself, for example when your bot stops, call
-[Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes). It leaves any quote whose acceptance
-waits for your answer: confirm or decline those before their `deadline`.
+There is no cancel-on-disconnect. Your quotes stay up when your stream drops or your bot dies, and a taker can
+still accept them. A dead bot is caught only by its first missed confirm.
+
+When your bot stops, call [Cancel all quotes](/hyperliquid/api-reference/quotes/cancel-all-quotes), or the
+SDK's `close()`, which calls it. It leaves any quote whose acceptance waits for your answer: confirm or decline
+those before their `deadline`.
 
 ## Confirm
 
@@ -412,7 +435,7 @@ curl https://hip4-api.totalis.trade/v1/quotes/$QUOTE_ID/confirm \
 | `status` | Meaning |
 | --- | --- |
 | `ACCEPTED` | Queued as `operation_id`, not yet on-chain. |
-| `FILLED` | The trade landed. `POSITION_OPENED` follows an entry, and `POSITION_CLOSED` a `sell_back`. After a `transfer`, the quote signer owns the position. `POSITION_TRANSFERRED` goes to the buyer's account stream, not the maker channel. |
+| `FILLED` | The trade landed. `POSITION_OPENED` follows an entry, and `POSITION_CLOSED` a `sell_back`. After a `transfer`, the quote signer owns the position. `POSITION_TRANSFERRED` goes to the buyer's account stream and to the buying maker's channel. |
 | `FAILED` | The trade reverted on-chain, or expired before it was sent. Nothing filled. |
 | `DECLINED`, `TIMED_OUT`, `CANCELLED` | Nothing filled. |
 
@@ -436,7 +459,7 @@ Follow `operation_id` on `OPERATION_UPDATED`, since an `ACCEPTED` fill can still
     | Error | Means | Do |
     | --- | --- | --- |
     | `409 QUOTE_CAPACITY_EXCEEDED` | Your free capital, less your confirmed fills not yet on-chain, does not cover this fill. | Nothing filled. Quote smaller, or add capital. |
-    | `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED`, `RFQ_NOT_OPEN` | The quote or the RFQ moved on. | Nothing filled. Drop it. |
+    | `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED` | The quote moved on, or your quote signer changed after the taker accepted. | Nothing filled. Drop it. |
     | `409 STATE_CONFLICT` | The deadline passed, or the trade can no longer open, for example because a leg resolved. For a `transfer`, also when the quote signer's vault balance no longer covers the price. | Nothing filled. |
     | `422 INVALID_SIGNATURE`, `WRONG_AUTHORITY` | The current quote signer did not sign these exact terms. | Check `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) and the terms before retrying. |
     | `503 DEPENDENCY_STALE` | Totalis cannot check this fill right now. | Resend the same answer before the deadline. |
@@ -471,6 +494,8 @@ sees only the best bid.
 
 If the quote signer is an embedded Totalis app wallet, you receive only the cash-outs of positions you back.
 Otherwise you receive every cash-out. Totalis checks the signer, even when the controller is a different wallet.
+An owner whose account is withdraw-only can sell back but not transfer, so only the backing maker receives its
+cash-out.
 
 You send only the `price`, in atomic USDC, the same call for either kind:
 
@@ -505,7 +530,7 @@ bid takeable until the RFQ closes or you replace or cancel it. The exact terms a
 
 ### Buy a position another maker backs
 
-A transfer makes the **quote signer** the buyer. It owns the position and receives its payout.
+A transfer makes the quote signer the buyer. It owns the position and receives its payout.
 Changing signers does not move purchases to the new signer or the controller.
 
 - The signer pays `price` from its own vault balance, not your maker vault. The seller pays no fee.
@@ -589,14 +614,11 @@ without a maker key. The sender pays gas in HYPE.
 
 ## Liquidity rewards
 
-The [Market Maker Liquidity Rewards Program](/hyperliquid/liquidity-rewards) pays daily rewards for competitive
-quotes and fills on eligible entry RFQs. Quote points depend on stake, time live and payout relative to competing
-quotes. Fill points depend on net stake and payout. Cash-out RFQs are ineligible.
+[Liquidity rewards](/hyperliquid/liquidity-rewards) pay daily for competitive quotes and fills on entry RFQs.
 
-- Declines and time-outs reduce rewards. They also cost you fills: a maker that refuses too many accepts is shown
-  to takers only when no other maker quotes ([Limits and fees](/hyperliquid/limits-and-fees)).
-- Takers see the best available quote when the initial display window ends. An early competitive quote can
-  earn a [scoring boost](/hyperliquid/liquidity-rewards#quote-points).
+Declines and time-outs cost you fills as well as rewards: a maker that refuses too many accepts is shown to
+takers only when no other maker quotes. The taker is first shown a quote after the
+[quote hold](/hyperliquid/limits-and-fees#rfqs-and-quotes), so quote within it.
 
 ## Manage keys
 
@@ -610,10 +632,32 @@ create, rotate or revoke keys. /mm lists them with their status, read-only.
 | List | A wallet session | [List maker API keys](/hyperliquid/api-reference/api-keys/list-maker-api-keys) |
 | Revoke | A wallet session | [Revoke maker API key](/hyperliquid/api-reference/api-keys/revoke-maker-api-key) |
 
+A key can hold any subset of the maker scopes, not only the two sets. For a dashboard or monitor, issue
+`vault:read` alone. To [observe RFQs](#observe-rfqs-without-quoting), issue `rfq:read` and `replay:read`.
+
 Without a session, pass just the `Origin` header to `createApiKeyClient`. The SDK functions for each row are in
 [Issue the maker's keys](/hyperliquid/sdk/making#issue-the-maker%E2%80%99s-keys).
 [Create, rotate, revoke](/hyperliquid/authentication#create-rotate-revoke) has the approval and the overlap rules,
 and [Scopes](/hyperliquid/authentication#scopes) the two maker scope sets.
+
+## Observe RFQs without quoting
+
+A key with only `rfq:read` and `replay:read` can follow RFQs on the maker channel without quoting. Use it to
+watch flow before you quote, or for a pricing service apart from your quoting bot.
+
+1. [Create a maker API key](#manage-keys) with `scopes: ["rfq:read", "replay:read"]`. A maker channel
+   subscription starts from a cursor, and a cursor needs `replay:read`.
+2. Page through [List RFQs](/hyperliquid/api-reference/rfqs/list-rfqs) with that key, then subscribe to the
+   [maker channel](/hyperliquid/api-reference/websocket/maker#subscribe) from the first page's `stream.cursor`.
+   Skip the acceptances read: it needs `quote:read`.
+
+You see every RFQ that reaches your maker, with its legs and stake. Other makers' quotes are never shown to
+makers, and a taker is shown only the best quote.
+
+## Market data
+
+Price legs from Hyperliquid's own info API and WebSocket ([Price entries](#price-entries)). Totalis also runs an
+invite-only data API for makers. For access, email [founders@totalis.trade](mailto:founders@totalis.trade).
 
 ## Your maker wallet
 
@@ -621,7 +665,7 @@ and [Scopes](/hyperliquid/authentication#scopes) the two maker scope sets.
 | --- | --- | --- |
 | `maker_id` | Your maker's number, a decimal string. It names your maker key's account and your channel. | `waitForMaker`'s `makerId`, or the vault's `makerOf(wallet)` |
 | `controller` | The wallet that opened the maker. Only it can withdraw maker collateral, approve API keys or change the signer. | [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) |
-| `signer` | The controller by default, or a [separate quote signer](#use-a-separate-quote-signer). The zero address disables quoting. | Get maker capital |
+| `signer` | The controller by default, or a [separate quote signer](#use-a-separate-quote-signer). The zero address disables quoting. | Get maker capital, or the vault's `makers(makerId)` |
 
 You can change the quote signer, but you cannot change the controller:
 
