@@ -66,7 +66,7 @@ The 1% profit fee is 0.1515 USDC, so you receive 24.8485 USDC.
 | First quote on an RFQ | Its taker is shown no quote until 500 ms after the RFQ opens, then the best one. Makers receive the RFQ at once. The same for entry and cash-out RFQs. |
 | Makers that refuse accepts | A maker that declined or timed out on 30% or more of the entry accepts it got over the last 7 days is shown to takers only when no other maker has a live quote on the RFQ. |
 | Entry and cash-out quotes | Takeable until the maker replaces or cancels it or the RFQ closes. |
-| Open RFQs per account | 20, entry and cash-out together. Opening another closes the oldest, which reads `EXPIRED`. |
+| Open RFQs per account | 20, entry and cash-out together. Opening another closes the oldest, which reads `CANCELLED`. |
 | Bridge from HyperCore into an entry (SDK) | Sent only once the accept answers `ACCEPTED`, within 4 seconds of sending the accept (`fundWindowMs`). The venue waits at least 6 seconds from the accept's arrival for wallet USDC. The SDK leaves 0.05 USDC on HyperCore for the bridge's gas (`bridgeGasBuffer`), and a first move to a new HyperCore account pays Hyperliquid's 1 USDC setup fee (`coreSetupFee`). |
 
 - **RFQ open.** An entry or cash-out RFQ closes about 2 minutes after the taker's account stream disconnects, or after it
@@ -92,7 +92,7 @@ The 1% profit fee is 0.1515 USDC, so you receive 24.8485 USDC.
 | --- | --- |
 | Replay window | 24 hours. For an older cursor, [reload over HTTP and resubscribe](/hyperliquid/api-reference/websocket/connection#resume). |
 | Heartbeat | 15 seconds, or 1 second with `publication_freshness` |
-| Open streams | 16 per session: a 17th replaces the oldest. 4 per API key: a fifth returns `429`. Sessions and keys count apart. A dropped stream can hold its slot for up to 30 seconds. |
+| Open streams | 16 across an account's sessions: a 17th replaces the oldest. 4 across its API keys: a fifth returns `429`. Sessions and keys count apart. A dropped stream can hold its slot for up to 30 seconds. |
 | Market data | 1 to 256 outcomes per subscription, frames up to 1 MiB |
 | API keys | 20 live per account; expiry 1 to 90 days (default 30), or Forever |
 | Key approval message | 5 minutes, single use |
@@ -155,6 +155,7 @@ Totalis server.
 | Limit | Counted per | Applies to |
 | --- | --- | --- |
 | [Account budget](#account-budget) | Account, or maker for a maker key | Every signed-in request |
+| [Request classes](#request-classes) | Account, or maker for a maker key | Every signed-in request, by kind |
 | [Per route](#per-route) | Account, maker, partner or IP address | Every request, by route |
 | Route total | All callers together | Every route. When many callers use a route at once, you can get a `429` below your own limits. |
 | [Edge](#edge) | IP address | Every request to the API host |
@@ -162,7 +163,7 @@ Totalis server.
 
 ### Account budget
 
-Every signed-in request spends units from one budget per account each minute, whichever route it calls.
+Every signed-in request spends units from one budget per account each minute, whichever route it calls. Public routes, such as markets and time, spend none and carry no `RateLimit` headers.
 
 | Request | Units |
 | --- | --- |
@@ -174,9 +175,31 @@ The budget is 1,200 units a minute per account, and 12,000 for a maker. Every si
 `RateLimit-Limit` (your budget) and `RateLimit-Remaining` (what is left this minute). Slow down before
 `RateLimit-Remaining` reaches 0.
 
+### Request classes
+
+Every signed-in request also counts toward per-minute ceilings by kind of request. All of an account's API keys
+and sessions share them, and so do all of a maker's keys. They are lower than many route limits below, so they
+are usually the limit you reach first.
+
+| Class | Requests | Account | Maker key |
+| --- | --- | --- | --- |
+| All requests | Every signed-in request but API key lists and revokes | 600 | 6,000 |
+| Reads | Every `GET`, and [Cancel RFQ](/hyperliquid/api-reference/rfqs/cancel-rfq) | 600 | 6,000 |
+| Money reads | Balances, account value, P&L, operations, positions, activity, withdrawals, HyperCore exits and balances, wallet approval; for a maker its capital, positions, activity, quotes, quote history, performance, withdrawal and collateral reductions | 120 | 1,200 |
+| Quotes | Create, cancel and confirm quote, and cancel all quotes | 120 | 3,600 |
+| RFQs | Create RFQ, cash out position and accept quote; for a maker, confirm quote | 30 | 1,800 |
+| Money moves | Accept quote, deposit, withdrawal, HyperCore exit and its abandon, run-off claim, abandon vault request, collateral reduction, self-funded transaction | 30 | 30 |
+| Sponsored | Accept quote, deposit, withdrawal, HyperCore exit and its abandon, run-off claim, abandon vault request | 30 | 30 |
+| Streams | Opening an [account stream](/hyperliquid/api-reference/streams/open-stream) | 30 | 30 |
+| Key management | Create, rotate or challenge an API key: 10. List keys or scopes: 60. Revoke: 60. These three share their own count of 120 for all requests. | | |
+
+A request counts once in each class it belongs to, so an accept spends an RFQ, a money move and a sponsored
+count. A maker key's reads, money reads, quotes and RFQs are each split into 16 equal parts, and each request counts
+toward one part. A maker close to one of those ceilings gets some `429`s before the minute's full count is spent.
+
 ### Per route
 
-Each route also has its own limit per minute. A request must fit both its route's limit and the [account budget](#account-budget), so a busy maker reaches its budget before the largest route limits. A limit marked shared is one count across the routes in its row, and across any other row it names.
+Each route also has its own limit per minute. A request must fit its route's limit, the [account budget](#account-budget) and every [class ceiling](#request-classes) it counts toward. The lowest one is the limit you reach. A limit marked shared is one count across the routes in its row, and across any other row it names.
 
 | Route | Per minute | Counted per |
 | --- | --- | --- |

@@ -58,8 +58,8 @@ client that creates the RFQ itself must send them in that order too: `rfqLegsInO
 - A refused code is `400 INVALID_REQUEST` with a field violation on `/builder_code`, and no RFQ is created.
 - A code is recorded once, when the RFQ is created, and never changes.
 - Cash-out RFQs take no builder fields: a position keeps the attribution of the RFQ that opened it.
-- A new or revoked code takes effect at once. A new origin takes effect within the refresh time on
-  [Limits](/hyperliquid/limits-and-fees).
+- A new or revoked code takes effect at once. A new origin takes effect within 30 seconds
+  ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)).
 
 ## Reports and payouts
 
@@ -85,8 +85,8 @@ const report = await partner.report({ from: "2026-10-01", to: "2026-11-01" });
 | --- | --- |
 | `partner`, `as_of` | Your partner slug, and when the report was read |
 | `from`, `to` | The range read, as UTC days |
-| `users` | `admitted_wallets`: wallets you admitted. `accounts`: accounts attributed to you. |
-| `open_positions` | Your open `positions` and their `stake` now |
+| `users` | `admitted_wallets`: wallets you admitted. `accounts`: Totalis accounts your admissions created. |
+| `open_positions` | Your open `positions` still held by the account that opened them, and their `stake` net of the entry fee, now |
 | `balance` | All time. `fees` charged on your positions; `accrued`, each terms period's fees times its share, rounded down; `paid`; and `owed`, which is `accrued - paid`. `unpriced_fees` were charged before your first terms and earn nothing. `share_bps` is your current share, in basis points. |
 | `terms` | Every terms entry, oldest first: `effective_from` (a UTC day) and `share_bps`. |
 | `days` | Each UTC `day` in the range with any activity (fees, cash-outs, traders or new accounts), with the `share_bps` in force that day: positions opened (`positions`) and their `stake_volume`; the entry (`taker_fees`), winnings (`winnings_fees`) and cash-out (`buyback_fees`) fees and their sum (`total_fees`); `cashouts` and `cashout_volume`; `active_traders` and `new_accounts`. |
@@ -111,7 +111,8 @@ const report = await partner.report({ from: "2026-10-01", to: "2026-11-01" });
 | `401 UNAUTHENTICATED` | The server key is unknown or revoked, or your partner is suspended |
 | `403 FORBIDDEN` | The request has an `Origin`, or a credential other than your server key. Read reports from your server. |
 | `429 RATE_LIMITED` | Over the report rate limit on [Limits](/hyperliquid/limits-and-fees). Wait for `Retry-After`. |
-| `503 SOURCE_UNAVAILABLE` | The report could not be read. Retry after `Retry-After`. |
+| `503 SOURCE_UNAVAILABLE`, `AUTHORIZATION_UNAVAILABLE` | The report or your key could not be read. Retry after `Retry-After`. |
+| `500 INTERNAL_ERROR` | Retry with backoff. |
 
 ### Every fee, one by one
 

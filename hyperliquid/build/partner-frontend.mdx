@@ -162,7 +162,7 @@ The API answers CORS from your registered origins.
 | Preflight | Headers |
 | --- | --- |
 | Allowed request headers | `Authorization`, `Content-Type`, `Idempotency-Key`, `Privy-Id-Token`, `traceparent`, `X-POSTHOG-SESSION-ID`, `X-Stream-Cursor`, `X-Totalis-Partner` |
-| Exposed response headers | `Age`, `Date`, `Idempotency-Replayed`, `RateLimit-Limit`, `RateLimit-Remaining`, `Retry-After`, `X-Request-ID`, `X-Totalis-Payout-Nonce` |
+| Exposed response headers | `Age`, `Date`, `Idempotency-Replayed`, `RateLimit-Limit`, `RateLimit-Remaining`, `Retry-After`, `X-Request-ID`, `X-Totalis-Payout-Nonce`, `X-Totalis-Recovery-Account` |
 
 | You send | Result |
 | --- | --- |
@@ -218,9 +218,9 @@ An entry takes one to three signatures, depending on where the stake comes from.
 ### Quote life
 
 The SDK does not time quotes: a quote stays takeable while `watchQuotes` lists it. Over the HTTP API too, every
-listed quote can be accepted ([Accept](/hyperliquid/guides/trading#accept)). Makers replace a quote when they renew
-it, and the venue keeps one live quote per maker, so an accept can arrive after its quote was replaced
-(`QUOTE_REPLACED`). Then nothing traded, and `openPosition` retries with the next best quote
+listed quote can be accepted ([Accept](/hyperliquid/guides/trading#accept)). The taker is shown only the best live
+quote, and it changes when a maker or the venue renews a quote or a better one arrives, so an accept can arrive
+after its quote was replaced (`QUOTE_REPLACED`). Then nothing traded, and `openPosition` retries with the next best quote
 ([What it does](/hyperliquid/sdk/trading#what-it-does)).
 
 - `bestQuote()(quotes)` picks the highest payout from a list.
@@ -230,7 +230,7 @@ it, and the venue keeps one live quote per maker, so an accept can arrive after 
 
 A declined, timed-out or refused accept moves nothing. The bridge from HyperCore goes only after the accept
 answers `ACCEPTED`, within `fundWindowMs` ([Limits](/hyperliquid/limits-and-fees#limits)). If the wallet's USDC or
-its approval still falls short when the trade is sent, nothing trades: the operation ends `EXPIRED_UNEXECUTED`, the RFQ
+its approval still falls short when the trade is sent, nothing trades: the operation ends `EXPIRED_UNEXECUTED` (or `REVERTED`), the RFQ
 `FAILED` with `reason` `INSUFFICIENT_CASH`, and the acceptance's `reason` is `INSUFFICIENT_WALLET_USDC` or
 `INSUFFICIENT_APPROVAL`.
 
@@ -282,7 +282,7 @@ USDC reserved for work in flight stays in the wallet. Available USDC and the min
 
 ## Withdrawals
 
-Withdrawals and exits to HyperCore are sponsored. For an account that signs in with an external wallet they share
+Withdrawals and exits to HyperCore are sponsored. For an account whose wallet is not a Totalis app login they share
 one minimum and one hourly count ([Limits](/hyperliquid/limits-and-fees#wallet-sign-in-and-partners)).
 
 | Case | Result |
@@ -352,10 +352,10 @@ that moves USDC out of the wallet, out of HyperCore or to another address. The e
 | Lifetime | `validUntil` in unix seconds, at most the [grant limit](/hyperliquid/limits-and-fees#vault-agents) ahead. Grant again before it ends; the new grant replaces the old one. A key once revoked can never be granted again: make a new one. |
 | Nonce | Higher than that agent's last grant or revoke ([Limits](/hyperliquid/limits-and-fees#vault-agents)). The SDK uses the current time. |
 | Revoke | `revokeVaultAgent({ agent })` from a session, then `waitForOperation`. The agent keeps signing until that operation is `COMMITTED`; check its `status`. |
-| List | `vaultAgents()` from a session returns the account's live agents with `valid_until` and `nonce`. |
+| List | `vaultAgents()` from a session yields the account's live agents with `valid_until` and `nonce`. It is an async generator: read it with `for await`. |
 | Several agents | Each device or server can hold its own agent with its own grant. |
 | Signature | An agent signs as a plain key (ECDSA), not a contract wallet. |
-| Refused | An accept, cash-out or `Exit` signed by an agent without a live grant that outlasts the message's expiry is `422 WRONG_AUTHORITY`. Nothing trades. Grant again, or sign with the wallet. |
+| Refused | An accept or cash-out signed by an agent without a live grant that outlasts the message's expiry is `422 WRONG_AUTHORITY`; such an `Exit` is `400 INVALID_REQUEST`. Nothing trades. Grant again, or sign with the wallet. |
 | Grant refused | `400 INVALID_REQUEST`: the agent is the account itself, `validUntil` is past or beyond the grant limit, the nonce is not higher than the agent's last, or the key was revoked before. `403 FORBIDDEN`: the wallet controls a maker, or the account is restricted (it may still revoke). `503 FINANCIAL_ACTIONS_DISABLED`: the vault takes only revokes. `429 RATE_LIMITED`: over the grant rate on [Limits](/hyperliquid/limits-and-fees#vault-agents). |
 
 <Warning>
@@ -463,7 +463,7 @@ ethers signer that calls your wallet API.
 
 | The account | Attributed to you | You send |
 | --- | --- | --- |
-| Admitted by you | For good. The partner is fixed when the account is created, so a copied browser key cannot move it. Every RFQ records your account code, from its session or an API key it issued. Its requests spend your share of rate limits. | Nothing |
+| Admitted by you | For good. The partner is fixed when the account is created, so a copied browser key cannot move it. Every RFQ records your account code, from its session or an API key it issued, unless it sends another of your active codes ([Builder codes](/hyperliquid/build/builder-codes)). Its requests spend your share of rate limits. | Nothing |
 | Not admitted by you | RFQ by RFQ, only when your page sends your origin code from your registered origin. Its API key RFQs are never yours. | `builderCode` to `openPosition` |
 
 No signature is needed, and the code costs the user nothing. The cases, revocation, payouts and reports are on

@@ -52,6 +52,7 @@ Each event is one `POST` with a JSON body:
 | `position.opened` | A position opened with one of your [builder codes](/hyperliquid/build/builder-codes) | A fill, `kind` `ACCEPT` |
 | `position.claimed` | Such a position was claimed | A fill, `kind` `CLAIM`. `amount` is before the profit fee; the owner received `amount - fee`. |
 | `position.sold_back` | Such a position was cashed out to the vault | A fill, `kind` `CASH_OUT` |
+| No event | Such a position was cashed out to another maker (a transfer). It counts in your [report](/hyperliquid/build/builder-codes). | |
 | `position.settled` | Such a position settled. A win's profit is claimed later; anything else pays out or closes at once. | A [settlement](#settlement) |
 | `balance.updated` | The vault balance or wallet USDC of an account you admitted changed | A [balance](#balance) |
 | `operation.updated` | An operation of an account you admitted changed status | `wallet`, `occurred_at`, and `payload`: the stream's [`OPERATION_UPDATED`](/hyperliquid/api-reference/websocket/account#event) payload |
@@ -105,7 +106,7 @@ do not recognise.
   "settled_amount": "12500000",
   "credited": "4925000",
   "claimable": "7575000",
-  "claim_fee": "113625",
+  "claim_fee": "75750",
   "share_bps": 2000,
   "time": "2026-11-14T02:10:41Z",
   "block_number": 48390112,
@@ -152,7 +153,7 @@ the shape [`GET /v1/me/account-value`](/hyperliquid/api-reference/account/get-ac
   "run_off_cash": "0",
   "open_positions": 1,
   "open_cost": "5000000",
-  "claimable_profit": "7461375",
+  "claimable_profit": "7499250",
   "checkpoint": { "block_number": "48390113", "freshness": "CURRENT" }
 }
 ```
@@ -190,7 +191,7 @@ can list several space-separated signatures: accept the request if any one match
 ```ts
 import { Webhook } from "standardwebhooks";
 
-const webhook = new Webhook(process.env.TOTALIS_WEBHOOK_SECRET);
+const webhook = new Webhook(process.env.TOTALIS_WEBHOOK_SECRET!);
 
 // rawBody is the request body exactly as received, before JSON parsing.
 const event = webhook.verify(rawBody, {
@@ -228,7 +229,7 @@ not, oldest first.
 ```ts
 import { createPartnerServer } from "@totalis/hip4-client/partner";
 
-const partner = createPartnerServer({ environment: "production", serverKey: process.env.TOTALIS_PARTNER_KEY });
+const partner = createPartnerServer({ environment: "production", serverKey: process.env.TOTALIS_PARTNER_KEY! });
 
 let cursor = savedCursor; // the last next_cursor you processed, or undefined
 for (;;) {
