@@ -26,7 +26,7 @@
     },
     {
       "name": "Account",
-      "description": "Your identity, balances, activity, RFQs, quotes, acceptances, operations, withdrawals, deposits and HyperCore exits."
+      "description": "Your identity, balances, activity, RFQs, quotes, acceptances, operations, vault agents, withdrawals, deposits and HyperCore exits."
     },
     {
       "name": "Makers",
@@ -46,7 +46,7 @@
     },
     {
       "name": "Deployment",
-      "description": "The contract deployment every signature is made against."
+      "description": "The contract deployment every signature is made against, and the venue clock signed times are judged by."
     },
     {
       "name": "WebSocket",
@@ -4421,7 +4421,7 @@
             }
           },
           "409": {
-            "description": "A quote can be accepted once: a new `Idempotency-Key` on an RFQ that already has a live acceptance returns `STATE_CONFLICT`, or `ACCEPTANCE_IN_FLIGHT` while an entry acceptance awaits its maker or its trade. An account has one entry acceptance in flight at a time, so accepting any other entry quote meanwhile returns `ACCEPTANCE_IN_FLIGHT` too. `INSUFFICIENT_CASH`: the entry draws no wallet and the account's free vault cash does not cover its stake; nothing was admitted and the maker was not asked. Deposit, or accept drawing the account wallet.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `RFQ_NOT_OPEN` (retry `REFRESH`): The RFQ is no longer open.\n- `QUOTE_EXPIRED` (retry `REFRESH`): The quote lapsed before the accept reached it. Read the RFQ's quotes again and accept a listed one.\n- `QUOTE_CANCELLED` (retry `REFRESH`): The maker cancelled the quote.\n- `QUOTE_REPLACED` (retry `REFRESH`): A newer quote replaced this one: the same maker's, or a better one the RFQ now shows its taker. Nothing was admitted; take the quote the RFQ shows.\n- `QUOTE_SIGNER_CHANGED` (retry `REFRESH`): The maker's quote signer changed after the quote was signed.\n- `QUOTE_CAPACITY_EXCEEDED` (retry `REFRESH`): The maker's current capacity does not cover the quote.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `CORE_MOVE_IN_FLIGHT` (retry `REFRESH`): A HyperCore transfer for this account is still in flight.\n- `ACCEPTANCE_IN_FLIGHT` (retry `REFRESH`): Another entry acceptance by this account still awaits its maker or its trade, and an account has one in flight at a time. Nothing was created; once that acceptance's operation ends, accept a fresh quote.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `GOLDEN_CASHOUT_REFUSED` (retry `NEVER`): This position was a golden gift, which is never sold back to its maker, whoever holds it now.",
+            "description": "A quote can be accepted once: a new `Idempotency-Key` on an RFQ that already has a live acceptance returns `STATE_CONFLICT`, or `ACCEPTANCE_IN_FLIGHT` while an entry acceptance awaits its maker or its trade. An account has one entry acceptance in flight at a time, so accepting any other entry quote meanwhile returns `ACCEPTANCE_IN_FLIGHT` too. `INSUFFICIENT_CASH`: free vault cash no longer covers the part of the stake the vault must pay. This can be the whole stake or the part left after wallet funding. The venue did not admit the entry or ask the maker. Refresh balances and plan funding again.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `RFQ_NOT_OPEN` (retry `REFRESH`): The RFQ is no longer open.\n- `QUOTE_EXPIRED` (retry `REFRESH`): The quote lapsed before the accept reached it. Read the RFQ's quotes again and accept a listed one.\n- `QUOTE_CANCELLED` (retry `REFRESH`): The maker cancelled the quote.\n- `QUOTE_REPLACED` (retry `REFRESH`): A newer quote replaced this one: the same maker's, or a better one the RFQ now shows its taker. Nothing was admitted; take the quote the RFQ shows.\n- `QUOTE_SIGNER_CHANGED` (retry `REFRESH`): The maker's quote signer changed after the quote was signed.\n- `QUOTE_CAPACITY_EXCEEDED` (retry `REFRESH`): The maker's current capacity does not cover the quote.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `CORE_MOVE_IN_FLIGHT` (retry `REFRESH`): A HyperCore transfer for this account is still in flight.\n- `ACCEPTANCE_IN_FLIGHT` (retry `REFRESH`): Another entry acceptance by this account still awaits its maker or its trade, and an account has one in flight at a time. Nothing was created; once that acceptance's operation ends, accept a fresh quote.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `GOLDEN_CASHOUT_REFUSED` (retry `NEVER`): This position was a golden gift, which is never sold back to its maker, whoever holds it now.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5435,7 +5435,7 @@
             }
           },
           "400": {
-            "description": "`INVALID_REQUEST`: the body is malformed, or a leg's market refuses new positions now. A refused leg is named in `field_violations` as `/legs/{i}/outcome_id`, and the message gives the reason, such as `REFERENCE_UNAVAILABLE`, `OUTSIDE_WINDOW`, `CHANCE_UNAVAILABLE` for a side whose `chance` is null, `SAME_QUESTION` for a leg whose `native_question_id` an earlier leg already has, `REDUNDANT_LEGS` for a strike on the same side of the same catalog `strike.price` as an earlier leg (YES above both, or NO at or below both), `UNWINNABLE_LEGS` for a leg no price can win beside an earlier one (YES above one strike and NO at or below a threshold no higher, on the same `strike.price`), or `COMBO_ONLY` for a one-leg RFQ on a Polymarket market (outcome id 2^31 and above), which is only ever a Combo leg; the market's `eligibility` and `combo` show when it clears.\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
+            "description": "`INVALID_REQUEST`: the body is malformed, or a leg's market refuses new positions now. A refused leg is named in `field_violations` as `/legs/{i}/outcome_id`, and the message gives the reason, such as `REFERENCE_UNAVAILABLE`, `OUTSIDE_WINDOW`, `CHANCE_UNAVAILABLE` for a side whose `chance` is null, `SAME_QUESTION` for a leg whose `native_question_id` an earlier leg already has, `REDUNDANT_LEGS` for a strike on the same side of the same catalog `strike.price` as an earlier leg (YES above both, or NO at or below both), `UNWINNABLE_LEGS` when no one price or played score can win all comparable legs in full (also names `/legs/{i}/side` on the first conflicting leg), or `COMBO_ONLY` for a one-leg RFQ on a Polymarket market (outcome id 2^31 and above), which is only ever a Combo leg; the market's `eligibility` and `combo` show when it clears.\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5578,7 +5578,7 @@
             }
           },
           "409": {
-            "description": "`INSUFFICIENT_BALANCE`: an entry `stake` larger than the account's wallet USDC and free vault cash, less pending holds, plus the free HyperCore USDC one accept can bridge from a single source (spot, or a Standard account's perps). `field_violations` names `/stake`, and no maker sees the RFQ. When a balance cannot be read in time, the RFQ opens and the accept checks the cash.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_BALANCE` (retry `REFRESH`): The account's wallet USDC and free vault cash, less what its pending work already holds, together with the free HyperCore USDC one accept can bridge from a single source (spot, or a Standard account's perps), do not cover the entry stake. Nothing was created, and no maker saw the RFQ; fund the account, or ask again for at most what it holds.",
+            "description": "`INSUFFICIENT_BALANCE`: an entry `stake` larger than the account's wallet USDC and free vault cash, less pending holds, plus the free HyperCore USDC one accept can bridge from a single source (spot, or a Standard account's perps). `field_violations` names `/stake`, and no maker sees the RFQ. When a balance cannot be read in time, the RFQ opens and the accept checks the cash.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_BALANCE` (retry `REFRESH`): The entry stake is more than the account can fund: its wallet USDC and free vault cash, less what its pending work already holds, plus the free HyperCore USDC it can bridge from one source (spot, or a Standard account's perps). Nothing was created and no maker saw the RFQ; fund the account, or ask again for at most what it can fund.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6142,6 +6142,9 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/RfqId"
+        },
+        {
+          "$ref": "#/components/parameters/RecoveryAccount"
         }
       ],
       "post": {
@@ -6479,6 +6482,9 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/QuoteId"
+        },
+        {
+          "$ref": "#/components/parameters/RecoveryAccount"
         }
       ],
       "get": {
@@ -6622,7 +6628,7 @@
             }
           },
           "404": {
-            "description": "No accept was admitted yet. Cancel the RFQ, which blocks any accept still on its way, then read again: a `404` after the cancel is final.\n\n- `NOT_FOUND` (retry `NEVER`): The resource does not exist or is not visible to this credential.\n- `IDENTITY_NOT_FOUND` (retry `NEVER`): The account has no venue identity yet; bind the embedded wallet first.",
+            "description": "On NOT_FOUND cancel the RFQ, then read again. Require the original account on the cancel and final NOT_FOUND before treating absence as final.\n\n- `NOT_FOUND` (retry `NEVER`): The resource does not exist or is not visible to this credential.\n- `IDENTITY_NOT_FOUND` (retry `NEVER`): The account has no venue identity yet; bind the embedded wallet first.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9169,6 +9175,15 @@
           },
           "description": "The `Idempotency-Key` the withdrawal was created with.",
           "example": "01994f3c-2b3c-7d4e-9f50-6a7b8c9d0e1f"
+        },
+        {
+          "name": "vault_address",
+          "in": "query",
+          "schema": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress"
+          },
+          "example": "0x0cbffe7b40b64d5fd04f1288f4c9fe0fc50e2f83",
+          "description": "Original signing vault for the unused payout nonce, including a running-off or closed vault. Defaults to the current vault. An admitted withdrawal is always looked up by participant and key."
         }
       ],
       "get": {
@@ -9190,7 +9205,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`withdrawal` as it stands now, for a client that kept the key but lost the create response or the body it sent; the account stream pushes every change as `WITHDRAWAL_UPDATED` with this same resource. `withdrawal` is null when nothing was admitted under the key for the account: only this answer proves absence, and a create still on its way, or a resend of a body whose authorization has not lapsed, can still admit one.",
+            "description": "`withdrawal` as it stands now, for a client that kept the key but lost the create response or the body it sent; the account stream pushes every change as `WITHDRAWAL_UPDATED` with this same resource. On null, compare the `X-Totalis-Payout-Nonce` response header (lowercase 0x-prefixed hex) with the payout nonce for your wallet, deployment and key. A missing or different nonce proves nothing. An earlier request can still land while its authorization is live.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11561,7 +11576,8 @@
                           "pool",
                           "state",
                           "share_pool",
-                          "scored_by"
+                          "scored_by",
+                          "draw_min_stake"
                         ],
                         "description": "A trading campaign. Each own-money Combo committed from starts_at to before ends_at with at least min_legs legs, at least min_stake staked and, when category is set, a leg in it counts once, win or lose, scored as scored_by says. Golden Combos and voided Combos (every leg settled at half) never count, nor do the house's own accounts, nor a Combo against a maker whose controller the trader had linked when it committed. Running a maker doesn't stop someone's other Combos from counting. Ranks pay prizes; after the end, draw_winners traders ranked below every prize, never twice, are drawn by the weights scored_by names and each paid draw_prize. Amounts are HyperEVM USDC base units (10^-6).",
                         "properties": {
@@ -11651,6 +11667,10 @@
                           "scored_by": {
                             "$ref": "#/components/schemas/CampaignScoredBy",
                             "description": "What a counted entry scores, and so what the draw weighs: STAKE or PAYOUT."
+                          },
+                          "draw_min_stake": {
+                            "$ref": "#/components/schemas/CommonAmount",
+                            "description": "The least score a trader needs to enter the draw; 0 for none. A trader below it can still rank."
                           }
                         },
                         "title": "Campaign"
@@ -11680,7 +11700,8 @@
                       "pool": "200000000",
                       "state": "LIVE",
                       "share_pool": "100000000",
-                      "scored_by": "PAYOUT"
+                      "scored_by": "PAYOUT",
+                      "draw_min_stake": "0"
                     }
                   ]
                 }
@@ -12025,7 +12046,8 @@
                         "pool",
                         "state",
                         "share_pool",
-                        "scored_by"
+                        "scored_by",
+                        "draw_min_stake"
                       ],
                       "description": "The campaign.",
                       "properties": {
@@ -12115,6 +12137,10 @@
                         "scored_by": {
                           "$ref": "#/components/schemas/CampaignScoredBy",
                           "description": "What a counted entry scores, and so what the draw weighs: STAKE or PAYOUT."
+                        },
+                        "draw_min_stake": {
+                          "$ref": "#/components/schemas/CommonAmount",
+                          "description": "The least score a trader needs to enter the draw; 0 for none. A trader below it can still rank."
                         }
                       }
                     },
@@ -12381,7 +12407,8 @@
                     "pool": "200000000",
                     "state": "LIVE",
                     "share_pool": "100000000",
-                    "scored_by": "PAYOUT"
+                    "scored_by": "PAYOUT",
+                    "draw_min_stake": "0"
                   },
                   "as_of": "2026-12-03T14:05:00Z",
                   "ranked": 2,
@@ -14539,11 +14566,704 @@
         }
       }
     },
+    "/v1/me/vault-agents": {
+      "get": {
+        "operationId": "getVaultAgents",
+        "summary": "List vault agents",
+        "description": "The account's live vault agents, by agent address, each shown once its grant lands on chain; a grant on an earlier vault, listed with scope=all, cannot authorize a trade on the current vault.\n\nRequires a wallet session, sent from its `Origin`; an API key cannot call it.",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "walletSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Omit for the active vault. Use all on every page for the active vault followed by vaults running off, with signing details for each grant.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all"
+              ]
+            },
+            "example": "all"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's live vault agents. A copy agent (copy_agent true) is managed under /v1/me/copy-agents.",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store: grants change as they land on chain.",
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultAgents"
+                },
+                "example": {
+                  "account": "0x1111111111111111111111111111111111111111",
+                  "agents": [
+                    {
+                      "agent": "0x4444444444444444444444444444444444444444",
+                      "valid_until": "1797724800",
+                      "nonce": "1790000000",
+                      "copy_agent": false
+                    }
+                  ],
+                  "next_cursor": null,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.\n- `INVALID_QUERY` (retry `NEVER`): A query parameter is malformed, out of range or not accepted by this operation. `field_violations` names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "ORIGIN_REQUIRED",
+                                "INVALID_QUERY"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHENTICATED` (retry `NEVER`): The credential is missing, invalid, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "UNAUTHENTICATED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN` (retry `NEVER`): The credential is valid but lacks the scope, permission or role this operation needs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `IDENTITY_NOT_FOUND` (retry `NEVER`): The account has no venue identity yet; bind the embedded wallet first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "IDENTITY_NOT_FOUND"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "- `RATE_LIMITED` (retry `BACKOFF`): The request quota for this credential or route is exhausted.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "RATE_LIMITED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "- `INTERNAL_ERROR` (retry `BACKOFF`): Something failed on Totalis's side that no dependency or input explains, such as a bug or a broken invariant; it is logged with its cause under `request_id`. Retry after Retry-After with the same idempotency key; if it persists, report the `request_id`.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "INTERNAL_ERROR"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "- `AUTHORIZATION_UNAVAILABLE` (retry `BACKOFF`): Identity or credential authority storage is unavailable.\n- `DEPENDENCY_STALE` (retry `BACKOFF`): A projection or upstream the request depends on (chain projection, HyperCore state, database) is behind its freshness bound or unavailable.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "AUTHORIZATION_UNAVAILABLE",
+                                "DEPENDENCY_STALE"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-mint": {
+          "href": "/hyperliquid/api-reference/vault-agents/list-vault-agents",
+          "metadata": {
+            "title": "List vault agents",
+            "sidebarTitle": "List vault agents"
+          }
+        }
+      },
+      "post": {
+        "operationId": "grantVaultAgent",
+        "summary": "Grant vault agent",
+        "description": "Relays the account's EIP-712 AgentGrant signature to the vault, with Totalis paying the gas, so the agent key can sign the account's Combo accepts, cash-outs and Exits to its own wallet or HyperCore, but never a withdrawal elsewhere; valid_until 0 revokes.\n\nRequires a wallet session, sent from its `Origin`; an API key cannot call it.",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "walletSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaultAgentGrant"
+              },
+              "example": {
+                "agent": "0x4444444444444444444444444444444444444444",
+                "valid_until": "1797724800",
+                "nonce": "1790000000",
+                "signature": "0xabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab1b"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Relayed, not yet on chain. Follow the operation with `GET /v1/me/operations/{operation_id}`. A retry with the same Idempotency-Key returns the same operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGrantRelayed"
+                },
+                "example": {
+                  "operation_id": "0x3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "ORIGIN_REQUIRED",
+                                "INVALID_REQUEST",
+                                "INVALID_IDEMPOTENCY_KEY"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHENTICATED` (retry `NEVER`): The credential is missing, invalid, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "UNAUTHENTICATED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: the agent is a copy agent, whose grants go through /v1/me/copy-agents.\n\n- `FORBIDDEN` (retry `NEVER`): The credential is valid but lacks the scope, permission or role this operation needs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `IDENTITY_NOT_FOUND` (retry `NEVER`): The account has no venue identity yet; bind the embedded wallet first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "IDENTITY_NOT_FOUND"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "IDEMPOTENCY_KEY_REUSED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "- `RATE_LIMITED` (retry `BACKOFF`): The request quota for this credential or route is exhausted.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "RATE_LIMITED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "- `INTERNAL_ERROR` (retry `BACKOFF`): Something failed on Totalis's side that no dependency or input explains, such as a bug or a broken invariant; it is logged with its cause under `request_id`. Retry after Retry-After with the same idempotency key; if it persists, report the `request_id`.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "INTERNAL_ERROR"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CONTRACT_UNAVAILABLE`: the vault has no setAgent. `FINANCIAL_ACTIONS_DISABLED`: financial actions are off, and only a revoke is relayed.\n\n- `AUTHORIZATION_UNAVAILABLE` (retry `BACKOFF`): Identity or credential authority storage is unavailable.\n- `CONTRACT_UNAVAILABLE` (retry `BACKOFF`): This producer is disabled in this environment.\n- `FINANCIAL_ACTIONS_DISABLED` (retry `BACKOFF`): Financial actions are disabled for this deployment.\n- `DEPENDENCY_STALE` (retry `BACKOFF`): A projection or upstream the request depends on (chain projection, HyperCore state, database) is behind its freshness bound or unavailable.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "AUTHORIZATION_UNAVAILABLE",
+                                "CONTRACT_UNAVAILABLE",
+                                "FINANCIAL_ACTIONS_DISABLED",
+                                "DEPENDENCY_STALE"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-mint": {
+          "href": "/hyperliquid/api-reference/vault-agents/grant-vault-agent",
+          "metadata": {
+            "title": "Grant vault agent",
+            "sidebarTitle": "Grant vault agent"
+          }
+        }
+      }
+    },
     "/v1/core-exits": {
       "post": {
         "operationId": "createCoreExit",
         "summary": "Create HyperCore exit",
-        "description": "Moves free vault cash to the account's own HyperCore spot balance by relaying its owner-signed Exit through the CoreExit router, which a wallet needs before a HyperCore order or withdrawal can spend it.\n\nRequires a key for your account with `funding:withdraw`, `sponsorship:use`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
+        "description": "Moves free vault cash to the account's own HyperCore spot balance through that vault's router, including a device-signed `SWEEP` from an earlier vault.\n\nRequires a key for your account with `funding:withdraw`, `sponsorship:use`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
         "tags": [
           "Account"
         ],
@@ -14602,7 +15322,7 @@
             }
           },
           "400": {
-            "description": "The `Idempotency-Key` is a UUIDv7 and becomes the exit ID. Sign the Exit with `account` the credential's account wallet and `to` `deployment.router_address` from `GET /v1/me/core-exits`, and expiry at most `maximum_life_seconds` ahead; a signature over other terms is `INVALID_REQUEST`. A wallet-only account under the minimum, or an activating exit under 2 USDC, names `/amount`.\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
+            "description": "The `Idempotency-Key` is a UUIDv7 and becomes the exit ID. Sign with `account` set to the credential's wallet and expiry at most `maximum_life_seconds` ahead. Set `to` to `deployment.router_address` from `GET /v1/me/core-exits` for the active vault. For an earlier `SWEEP`, use that vault's `run_off[].core_exit.router_address`, domain and device grant. An amount below the applicable minimum, including activation under 2 USDC, names `/amount`.\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14744,7 +15464,7 @@
             }
           },
           "409": {
-            "description": "Admission needs a fresh HyperCore `userRole` of `user`, or of `missing` with `activation_fee_accepted` true, and at most one unresolved exit per account. `INSUFFICIENT_CASH`: the vault cash is less than the Exit's amount. `ACTION_IN_FLIGHT`: it would cover the amount, but the account's actions still settling hold part of it.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `CORE_ACCOUNT_NOT_READY` (retry `REFRESH`): The HyperCore account is not an initialized user.\n- `CORE_ACCOUNT_ACTIVATION_REQUIRED` (retry `NEVER`): The HyperCore account does not exist yet, and its first credit pays a 1 USDC activation fee. Resend with `activation_fee_accepted` once the user accepts it.\n- `CORE_MOVE_IN_FLIGHT` (retry `REFRESH`): A HyperCore transfer for this account is still in flight.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `ACTION_IN_FLIGHT` (retry `REFRESH`): The account's vault cash covers the amount, but earlier actions of this account still settling hold part of it. Nothing was created; once they end, read the balances and try again.",
+            "description": "Admission needs a HyperCore `userRole` of `user` (remembered once read: a user never changes role), or of `missing` (read at most 1 s before) with `activation_fee_accepted` true, and at most one unresolved exit per account. `INSUFFICIENT_CASH`: the vault cash is less than the Exit's amount. `ACTION_IN_FLIGHT`: it would cover the amount, but the account's actions still settling hold part of it.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `CORE_ACCOUNT_NOT_READY` (retry `REFRESH`): The HyperCore account is not an initialized user.\n- `CORE_ACCOUNT_ACTIVATION_REQUIRED` (retry `NEVER`): The HyperCore account does not exist yet, and its first credit pays a 1 USDC activation fee. Resend with `activation_fee_accepted` once the user accepts it.\n- `CORE_MOVE_IN_FLIGHT` (retry `REFRESH`): A HyperCore transfer for this account is still in flight.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `ACTION_IN_FLIGHT` (retry `REFRESH`): A pending trade or transfer is using this account's cash. This request created nothing. Once the earlier action ends, read the balances and try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14921,14 +15641,10 @@
     "/v1/core-exits/{exit_id}": {
       "parameters": [
         {
-          "name": "exit_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Uuid"
-          },
-          "description": "Exit ID: the UUIDv7 Idempotency-Key the exit was created with.",
-          "example": "0199a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"
+          "$ref": "#/components/parameters/CoreExitId"
+        },
+        {
+          "$ref": "#/components/parameters/RecoveryAccount"
         }
       ],
       "get": {
@@ -15247,14 +15963,10 @@
     "/v1/core-exits/{exit_id}/abandon": {
       "parameters": [
         {
-          "name": "exit_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Uuid"
-          },
-          "description": "Exit ID: the UUIDv7 Idempotency-Key the exit was created with.",
-          "example": "0199a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"
+          "$ref": "#/components/parameters/CoreExitId"
+        },
+        {
+          "$ref": "#/components/parameters/RecoveryAccount"
         }
       ],
       "post": {
@@ -15616,7 +16328,7 @@
       "get": {
         "operationId": "activeCoreExits",
         "summary": "List HyperCore exits",
-        "description": "Returns the account's unresolved exits and where to sign new ones, to resume after a reload.\n\nRequires a key for your account with `account:read`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
+        "description": "Returns the active vault's `deployment` and unresolved `exits`, plus any unresolved `earlier_exits` to resume after a reload.\n\nRequires a key for your account with `account:read`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
         "tags": [
           "Account"
         ],
@@ -16518,7 +17230,7 @@
             }
           },
           "409": {
-            "description": "`INSUFFICIENT_CASH`: the vault cash the Exit moves is more than the account holds. `ACTION_IN_FLIGHT`: the vault cash would cover it, but the account's actions still settling hold part of it. `STATE_CONFLICT`: the balances changed since the Exit was signed, or the authorization was already used; re-read the balances and sign again.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `ACTION_IN_FLIGHT` (retry `REFRESH`): The account's vault cash covers the amount, but earlier actions of this account still settling hold part of it. Nothing was created; once they end, read the balances and try again.",
+            "description": "`INSUFFICIENT_CASH`: the Exit exceeds the account's vault cash. `ACTION_IN_FLIGHT`: a Combo awaits its maker's answer (even for wallet-only payouts), or another action holds cash the Exit needs. `STATE_CONFLICT`: the balance changed or the authorization was used. If a previous attempt lost its response, check the original key before signing anything new. A refused retry does not rule out an earlier admission.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `ACTION_IN_FLIGHT` (retry `REFRESH`): A pending trade or transfer is using this account's cash. This request created nothing. Once the earlier action ends, read the balances and try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16725,11 +17437,23 @@
         }
       }
     },
-    "/v1/me/run-off-claims": {
+    "/v1/me/vault-requests/{request_id}/abandon": {
+      "parameters": [
+        {
+          "name": "request_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "description": "Original UUIDv7 Idempotency-Key of the grant, revoke or claim.",
+          "example": "0199a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"
+        }
+      ],
       "post": {
-        "operationId": "createRunOffClaim",
-        "summary": "Create run-off claim",
-        "description": "Moves the account's cash in a vault running off (`run_off` in Get balances) to the account's own wallet, part of Cash, by relaying its owner-signed Exit for that vault; a Totalis embedded wallet's run-off cash moves on its own and needs no claim.\n\nRequires a key for your account with `funding:withdraw`, `sponsorship:use`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
+        "operationId": "abandonVaultRequest",
+        "summary": "Resolve vault request",
+        "description": "Use the original key and vault to find the admitted operation or block a late request, without signing again or cancelling an admitted operation.\n\nRequires a key for your account with `funding:withdraw`, `sponsorship:use`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
         "tags": [
           "Account"
         ],
@@ -16754,43 +17478,32 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunOffClaimCommand"
+                "$ref": "#/components/schemas/AbandonVaultRequest"
               },
               "example": {
                 "vault_address": "0x2222222222222222222222222222222222222222",
-                "amount": "4200000",
-                "expiry": "1792152300",
-                "salt": "84190357266103877",
-                "signature": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+                "account": "0x1111111111111111111111111111111111111111",
+                "kind": "RUN_OFF_CLAIM"
               }
             }
           }
         },
         "responses": {
-          "202": {
-            "description": "Claim durably accepted, not yet on chain; it shows as the vault's `claim` in Get balances until it resolves. Follow its operation with Get operation. An exact replay of the same `Idempotency-Key` and body returns the stored claim.",
+          "200": {
+            "description": "Follow a returned ID with `GET /v1/me/operations/{operation_id}`. Only a 200 with a null ID proves the venue durably blocked admission. Retry this same request if its response is lost.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunOffClaim"
+                  "$ref": "#/components/schemas/VaultRequestResolution"
                 },
                 "example": {
-                  "vault_address": "0x2222222222222222222222222222222222222222",
-                  "operation": {
-                    "operation_id": "0x4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e",
-                    "kind": "WITHDRAW_USER",
-                    "amount": "4200000",
-                    "status": "QUEUED",
-                    "transaction_hash": null,
-                    "created_at": "2026-10-16T12:00:00Z",
-                    "updated_at": "2026-10-16T12:00:00Z"
-                  }
+                  "operation_id": null
                 }
               }
             }
           },
           "400": {
-            "description": "The `Idempotency-Key` is a UUIDv7. `vault_address` must name a vault running off, the Exit must be signed for its domain with `account` and `to` both the credential's account wallet, and a wallet-only account moves at least 1 USDC (else `/amount`).\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
+            "description": "The key must match request_id, the account must be current and the vault must belong to this deployment.\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16932,7 +17645,379 @@
             }
           },
           "409": {
-            "description": "`INSUFFICIENT_CASH`: the account's cash in the vault running off is less than the claim. `ACTION_IN_FLIGHT`: it would cover the claim, but the account's actions still settling hold part of it.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `ACTION_IN_FLIGHT` (retry `REFRESH`): The account's vault cash covers the amount, but earlier actions of this account still settling hold part of it. Nothing was created; once they end, read the balances and try again.",
+            "description": "- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "IDEMPOTENCY_KEY_REUSED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "- `RATE_LIMITED` (retry `BACKOFF`): The request quota for this credential or route is exhausted.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "RATE_LIMITED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "- `INTERNAL_ERROR` (retry `BACKOFF`): Something failed on Totalis's side that no dependency or input explains, such as a bug or a broken invariant; it is logged with its cause under `request_id`. Retry after Retry-After with the same idempotency key; if it persists, report the `request_id`.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "INTERNAL_ERROR"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "- `AUTHORIZATION_UNAVAILABLE` (retry `BACKOFF`): Identity or credential authority storage is unavailable.\n- `DEPENDENCY_STALE` (retry `BACKOFF`): A projection or upstream the request depends on (chain projection, HyperCore state, database) is behind its freshness bound or unavailable.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "AUTHORIZATION_UNAVAILABLE",
+                                "DEPENDENCY_STALE"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-mint": {
+          "href": "/hyperliquid/api-reference/vault-agents/resolve-vault-request",
+          "metadata": {
+            "title": "Resolve vault request",
+            "sidebarTitle": "Resolve vault request"
+          }
+        }
+      }
+    },
+    "/v1/me/run-off-claims": {
+      "post": {
+        "operationId": "createRunOffClaim",
+        "summary": "Create run-off claim",
+        "description": "Moves free cash from an earlier vault (`run_off` in Get balances) to the account's own HyperEVM wallet, including embedded balances that did not return automatically.\n\nRequires a key for your account with `funding:withdraw`, `sponsorship:use`.\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "funding:withdraw",
+              "sponsorship:use"
+            ]
+          },
+          {
+            "walletSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunOffClaimCommand"
+              },
+              "example": {
+                "vault_address": "0x2222222222222222222222222222222222222222",
+                "amount": "4200000",
+                "expiry": "1792152300",
+                "salt": "84190357266103877",
+                "signature": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Claim durably accepted, not yet on chain; it shows as the vault's `claim` in Get balances until it resolves. Follow its operation with Get operation. An exact replay of the same `Idempotency-Key` and body returns the stored claim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOffClaim"
+                },
+                "example": {
+                  "vault_address": "0x2222222222222222222222222222222222222222",
+                  "operation": {
+                    "operation_id": "0x4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e",
+                    "kind": "WITHDRAW_USER",
+                    "amount": "4200000",
+                    "status": "QUEUED",
+                    "transaction_hash": null,
+                    "created_at": "2026-10-16T12:00:00Z",
+                    "updated_at": "2026-10-16T12:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The `Idempotency-Key` is a UUIDv7. `vault_address` must name a vault running off, the Exit must be signed for its domain with `account` and `to` both the credential's account wallet, and a standalone wallet outside Privy moves at least 1 USDC (else `/amount`).\n\n- `INVALID_REQUEST` (retry `NEVER`): The body, a path parameter or a header is malformed or fails validation. `field_violations` names invalid body fields. `NEVER` means the same request will fail again.\n- `INVALID_IDEMPOTENCY_KEY` (retry `NEVER`): The command needs exactly one lowercase UUIDv7 `Idempotency-Key` header; confirm and cancel RFQ take none.\n- `ORIGIN_REQUIRED` (retry `NEVER`): A browser route needs exactly one `Origin` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "INVALID_REQUEST",
+                                "INVALID_IDEMPOTENCY_KEY",
+                                "ORIGIN_REQUIRED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHENTICATED` (retry `NEVER`): The credential is missing, invalid, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "UNAUTHENTICATED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN` (retry `NEVER`): The credential is valid but lacks the scope, permission or role this operation needs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `IDENTITY_NOT_FOUND` (retry `NEVER`): The account has no venue identity yet; bind the embedded wallet first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "IDENTITY_NOT_FOUND"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`INSUFFICIENT_CASH`: the account's cash in the vault running off is less than the claim. `ACTION_IN_FLIGHT`: it would cover the claim, but the account's actions still settling hold part of it.\n\n- `IDEMPOTENCY_KEY_REUSED` (retry `NEVER`): The idempotency key was already used with different input.\n- `STATE_CONFLICT` (retry `REFRESH`): The resource changed and no longer admits this request.\n- `INSUFFICIENT_CASH` (retry `REFRESH`): The account's vault cash does not cover the amount. Nothing was created; read the balances and move at most what the account holds.\n- `ACTION_IN_FLIGHT` (retry `REFRESH`): A pending trade or transfer is using this account's cash. This request created nothing. Once the earlier action ends, read the balances and try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17098,6 +18183,282 @@
           "metadata": {
             "title": "Create run-off claim",
             "sidebarTitle": "Create run-off claim"
+          }
+        }
+      }
+    },
+    "/v1/time": {
+      "get": {
+        "operationId": "getTime",
+        "summary": "Get time",
+        "tags": [
+          "Deployment"
+        ],
+        "responses": {
+          "200": {
+            "description": "The venue clock for this request.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Clients and shared caches must not store this response.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueTime"
+                },
+                "example": {
+                  "server_time": "2026-12-15T11:01:47.120Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `INVALID_QUERY` (retry `NEVER`): A query parameter is malformed, out of range or not accepted by this operation. `field_violations` names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "INVALID_QUERY"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHENTICATED` (retry `NEVER`): The credential is missing, invalid, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "UNAUTHENTICATED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN` (retry `NEVER`): The credential is valid but lacks the scope, permission or role this operation needs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "NEVER"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "- `RATE_LIMITED` (retry `BACKOFF`): The request quota for this credential or route is exhausted.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "RATE_LIMITED"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "- `INTERNAL_ERROR` (retry `BACKOFF`): Something failed on Totalis's side that no dependency or input explains, such as a bug or a broken invariant; it is logged with its cause under `request_id`. Retry after Retry-After with the same idempotency key; if it persists, report the `request_id`.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "INTERNAL_ERROR"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "- `AUTHORIZATION_UNAVAILABLE` (retry `BACKOFF`): Identity or credential authority storage is unavailable.\n- `DEPENDENCY_STALE` (retry `BACKOFF`): A projection or upstream the request depends on (chain projection, HyperCore state, database) is behind its freshness bound or unavailable.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "description": "The error this operation returns with this status.",
+                          "properties": {
+                            "code": {
+                              "description": "One of the registered codes listed in this response's description.",
+                              "enum": [
+                                "AUTHORIZATION_UNAVAILABLE",
+                                "DEPENDENCY_STALE"
+                              ]
+                            },
+                            "retry": {
+                              "description": "The retry rule the registry fixes for the returned code.",
+                              "enum": [
+                                "BACKOFF"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the venue clock before signing in or setting a deadline.\n\nNo API key required; callers without one receive the public projection. A key, when sent, must be one of:\n\n- a key for your account\n- a key for a maker\n\nA wallet session for the account also works, with no scope limit, sent from its `Origin`.",
+        "security": [
+          {
+            "apiKey": []
+          },
+          {},
+          {
+            "walletSession": []
+          }
+        ],
+        "x-mint": {
+          "href": "/hyperliquid/api-reference/deployment/get-time",
+          "metadata": {
+            "title": "Get time",
+            "sidebarTitle": "Get time"
           }
         }
       }
@@ -28107,6 +29468,9 @@
                   },
                   "from": "2026-09-17T00:00:00Z",
                   "through": "2026-09-18T00:00:00Z",
+                  "items_from": "2026-09-17T00:00:00Z",
+                  "notice": null,
+                  "retention_hours": 48,
                   "fill_rate": {
                     "submitted_count": "4",
                     "filled_count": "1",
@@ -28980,6 +30344,16 @@
         "description": "Collateral-reduction job ID returned when the job was created.",
         "example": "01994f3b-1a2b-7c3d-8e4f-5a6b7c8d9e0f"
       },
+      "CoreExitId": {
+        "name": "exit_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "description": "Exit ID: the UUIDv7 Idempotency-Key the exit was created with.",
+        "example": "0199a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b"
+      },
       "Cursor": {
         "name": "cursor",
         "in": "query",
@@ -29227,7 +30601,7 @@
         "name": "from",
         "in": "query",
         "required": true,
-        "description": "Inclusive RFC3339 start of the period on submitted_at.",
+        "description": "Inclusive RFC3339 start of the period on submitted_at. Quote history lists the last 48 hours: an earlier from lists items from items_from, with notice BEFORE_RETENTION, and fill_rate still covers the whole period.",
         "schema": {
           "type": "string",
           "format": "date-time"
@@ -29278,6 +30652,15 @@
           ]
         },
         "example": "ENTRY"
+      },
+      "RecoveryAccount": {
+        "name": "recovery_account",
+        "in": "query",
+        "schema": {
+          "$ref": "#/components/schemas/LowercaseNonZeroAddress"
+        },
+        "example": "0x1111111111111111111111111111111111111111",
+        "description": "Wallet from the saved record. A different account is refused. Require the matching X-Totalis-Recovery-Account response header on each lookup and cancellation or abandonment before concluding nothing was admitted. Without it keep the record pending."
       },
       "RfqId": {
         "name": "rfq_id",
@@ -29378,6 +30761,34 @@
       }
     },
     "schemas": {
+      "AbandonVaultRequest": {
+        "title": "AbandonVaultRequest",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "vault_address",
+          "account",
+          "kind"
+        ],
+        "properties": {
+          "vault_address": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "The original vault, even after it closes."
+          },
+          "account": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "The account wallet that signed the request."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SET_AGENT",
+              "RUN_OFF_CLAIM"
+            ],
+            "description": "SET_AGENT covers device and Copy grants and revokes and requires a participant session. RUN_OFF_CLAIM only covers `POST /v1/me/run-off-claims` on an earlier vault. For regular withdrawals use `GET /v1/me/withdrawals/by-key/{idempotency_key}`."
+          }
+        }
+      },
       "AcceptCoreTransfer": {
         "type": "object",
         "additionalProperties": false,
@@ -30128,6 +31539,19 @@
         "pattern": "^0x[0-9a-fA-F]{40}$",
         "format": "eip55-address"
       },
+      "AgentGrantRelayed": {
+        "title": "AgentGrantRelayed",
+        "type": "object",
+        "required": [
+          "operation_id"
+        ],
+        "properties": {
+          "operation_id": {
+            "$ref": "#/components/schemas/Hash32",
+            "description": "The relayed setAgent operation."
+          }
+        }
+      },
       "Amount": {
         "type": "string",
         "pattern": "^(0|[1-9][0-9]{0,77})$"
@@ -30235,7 +31659,7 @@
             ]
           },
           "freshness": {
-            "description": "The components' freshness: both come from one chain read, so both are CURRENT or both UNKNOWN. STALE is no longer returned.",
+            "description": "Both components are CURRENT or both UNKNOWN. UNKNOWN means the chain read was unavailable or an entry passed its maker deadline without a recorded outcome. Read again before moving funds. STALE is no longer returned.",
             "enum": [
               "CURRENT",
               "UNKNOWN",
@@ -30289,7 +31713,7 @@
             "$ref": "#/components/schemas/Checkpoint"
           },
           "run_off": {
-            "description": "The account's cash in vaults running off, one item per vault holding any or with a claim in flight, outside amount: it is owned but never spendable here. A Totalis embedded wallet's moves to its HyperCore spot balance automatically. Any other wallet claims it to its own wallet, part of Cash, with one Exit signed for that vault and sent with Create run-off claim; a sponsored claim must move at least 1 USDC (1000000), so offer it only when freshness is CURRENT, vault_free is at least that and claim is null. Smaller amounts stay in the vault. Empty when no vault is running off.",
+            "description": "Cash owned in earlier vaults, outside the spendable amount. One entry per vault with cash, a pending Core exit or a pending claim. Eligible embedded balances of at least 0.01 USDC sweep automatically to HyperCore spot. An existing device grant can return at least 1 USDC to the owner's existing HyperCore account through core_exit. Otherwise offer a claim to the owner's wallet when freshness is CURRENT, no exit or claim is pending and vault_free reaches sponsored_withdrawal_minimum from GET /v1/me.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RunOffCash"
@@ -30324,7 +31748,7 @@
             ]
           },
           "freshness": {
-            "description": "CURRENT when the chain read that gives wallet and vault at one block answered; UNKNOWN when it did not. STALE is no longer returned.",
+            "description": "CURRENT when the wallet and vault were read at one block. UNKNOWN if that read was unavailable or an entry passed its maker deadline without a recorded outcome. STALE is no longer returned.",
             "enum": [
               "CURRENT",
               "UNKNOWN",
@@ -30971,7 +32395,7 @@
             ]
           },
           "expiry": {
-            "description": "Certificate expiry in Unix seconds, two minutes after signing; null without a certificate.",
+            "description": "Certificate expiry in Unix seconds, two minutes after signing on vault v1.1 or after the book's block time on v2; null without a certificate.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UInt64String"
@@ -31450,7 +32874,7 @@
         }
       },
       "CoreExitCommand": {
-        "description": "The account wallet's signed EIP-712 vault Exit that moves free vault cash to the account's HyperCore spot balance through the CoreExit router; Totalis relays it and pays the gas. The credential names the account: the Exit's account is the credential's account wallet, the vault account the cash leaves and the HyperCore account it reaches, and its to is deployment.router_address, so the body carries only the signed terms and the purpose.",
+        "description": "A signed EIP-712 vault Exit that moves free vault cash to the account's HyperCore spot balance through its verified CoreExit router. Totalis relays it and pays the gas. The credential names both the vault account the cash leaves and the HyperCore account it reaches.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -31461,9 +32885,13 @@
           "purpose"
         ],
         "properties": {
+          "vault_address": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "For a device-signed SWEEP from a vault running off only. Use its run_off row's core_exit router and signing domain. Requires at least 1 USDC, a live device grant on that vault and an existing HyperCore account. Omit for the active vault."
+          },
           "amount": {
             "$ref": "#/components/schemas/CommonAmount",
-            "description": "Atomic USDC (6 decimals) to move; at most the account's free vault cash. An account whose wallet is not a Totalis embedded wallet moves at least 1 USDC (1000000)."
+            "description": "Atomic USDC (6 decimals) to move, from sponsored_withdrawal_minimum through the account's free vault cash. Standalone wallets and all device sweeps from earlier vaults need at least 1 USDC (1000000)."
           },
           "expiry": {
             "$ref": "#/components/schemas/UInt64String",
@@ -31475,7 +32903,7 @@
           },
           "signature": {
             "$ref": "#/components/schemas/ContractSignature",
-            "description": "Signature by the account wallet over the EIP-712 Exit(account,to,amount,expiry,salt) digest, with account the credential's account wallet and to deployment.router_address; ECDSA or ERC-1271 contract signature bytes."
+            "description": "Signature over EIP-712 Exit(account,to,amount,expiry,salt) by the owner or an authorized device key. The account is the credential's wallet and to is the signing vault's router_address."
           },
           "purpose": {
             "enum": [
@@ -31546,7 +32974,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where to sign Exits, or null when Core exits are off and POST /v1/core-exits returns CORE_EXIT_UNAVAILABLE."
+            "description": "Where to sign Exits from the active vault, or null when Core exits are off and POST /v1/core-exits returns CORE_EXIT_UNAVAILABLE."
           },
           "exits": {
             "type": "array",
@@ -31555,6 +32983,14 @@
               "$ref": "#/components/schemas/CoreExit"
             },
             "description": "The account's unresolved exits from the active vault, to resume after a reload."
+          },
+          "earlier_exits": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/CoreExit"
+            },
+            "description": "The account's unresolved exits from earlier vaults. Follow each by its original exit_id. A pending exit from any vault blocks another Core move."
           }
         }
       },
@@ -31880,12 +33316,16 @@
               }
             }
           },
+          "eip712_name": {
+            "$ref": "#/components/schemas/VaultEip712Name",
+            "description": "The vault's EIP-712 domain name. Older deployments omit this field and use TotalisParlay. Both names can have version 2."
+          },
           "eip712_version": {
             "enum": [
               "1",
               "2"
             ],
-            "description": "EIP-712 domain version of every Totalis signature on this vault: 1 for an outcome-leg vault, 2 for a vault v2, whose Quote and TakerAccept sign resolver legs and refund_after. Clients that predate it sign version 1."
+            "description": "The vault's EIP-712 domain version. Use 1 when absent. On V2, Quote and TakerAccept sign resolver legs and refund_after."
           },
           "lens_address": {
             "$ref": "#/components/schemas/LowercaseNonZeroAddress",
@@ -31902,7 +33342,7 @@
             "description": "What this venue does beyond the base contract; absent when nothing. `ACCEPT_CORE_TRANSFER`: an entry accept may carry `core_transfer`, which the venue sends once the maker confirms. Send a field only while its capability is listed; ignore names you don't know."
           }
         },
-        "description": "The canonical contract deployment clients sign against. Totalis structs are signed under the TotalisParlay v1 domain with chainId chain_id and verifyingContract vault_address."
+        "description": "Sign vault messages with this deployment's eip712_name, eip712_version, chain_id and vault_address. The USDC token has its own domain."
       },
       "DepositAccepted": {
         "type": "object",
@@ -32367,7 +33807,7 @@
           "expires_at": {
             "type": "string",
             "format": "date-time",
-            "description": "When quote collection ends at the latest. An RFQ the taker opened runs up to an hour and closes sooner when the taker accepts, cancels or goes quiet: about two minutes after their last stream disconnects (`RFQ_CANCELLED`). One the venue opened for the taker, such as a copied trade, ends 20 seconds after creation."
+            "description": "When quote collection ends at the latest. An RFQ the taker opened runs up to an hour and closes sooner when the taker accepts, cancels or goes quiet: about two minutes after their last stream disconnects (`RFQ_CANCELLED`). One the venue opened for the taker, such as a copied trade, collects for up to 20 seconds. A Polymarket pause ends unaccepted offers on either kind of request, even after collection ends."
           },
           "legs": {
             "type": "array",
@@ -33312,6 +34752,11 @@
                 "const": "RESOLVED",
                 "description": "RESOLVED: the outcome has a final result."
               },
+              "provisional": {
+                "type": "boolean",
+                "const": true,
+                "description": "On an open v2 ticket only: this live result is not yet cached by the vault. Discard this grade and dependent forecasts after refund_after."
+              },
               "result_numerator": {
                 "type": "string",
                 "pattern": "^(0|[1-9][0-9]{0,7}|100000000)$",
@@ -33321,7 +34766,8 @@
                 "const": "100000000",
                 "description": "Always 100000000, the pinned grading scale."
               }
-            }
+            },
+            "title": "Resolved"
           },
           {
             "type": "object",
@@ -33388,6 +34834,11 @@
                 "const": "VOID",
                 "description": "VOID: the market was voided, so the leg has no result (vault v2). The vault counts it as a win while grading, and refunds the position once no other leg is undecided, unless another leg already lost."
               },
+              "provisional": {
+                "type": "boolean",
+                "const": true,
+                "description": "On an open v2 ticket only: this live VOID is not yet cached by the vault. Discard it and dependent forecasts after refund_after."
+              },
               "result_numerator": {
                 "type": "null",
                 "description": "Null: a VOID leg has no result."
@@ -33396,7 +34847,8 @@
                 "type": "null",
                 "description": "Null: a VOID leg has no result."
               }
-            }
+            },
+            "title": "Void"
           }
         ]
       },
@@ -36474,6 +37926,10 @@
             "$ref": "#/components/schemas/LowercaseNonZeroAddress",
             "description": "Lowercase vault contract address the position is on. An account's positions span every vault the deployment has served: the active one, one running off and closed ones."
           },
+          "refund_after": {
+            "$ref": "#/components/schemas/UInt64String",
+            "description": "On an open v2 ticket, the last Unix second when a cached result can count for it. After this time only results cached by the deadline count. A missing result stays unavailable until settlement, never filled from a live market."
+          },
           "cashout_available": {
             "type": "boolean",
             "description": "Whether this position takes a cash-out. It is false on a vault running off, which refuses one (`STATE_CONFLICT`) and pays out automatically when the position settles, and on a free Combo (`golden`), which is never cashed out (`GOLDEN_CASHOUT_REFUSED`). Whether this position can be cashed out now also depends on its status."
@@ -37060,6 +38516,9 @@
           "context",
           "from",
           "through",
+          "items_from",
+          "notice",
+          "retention_hours",
           "fill_rate",
           "items",
           "next_cursor",
@@ -37080,6 +38539,23 @@
             "format": "date-time",
             "description": "Exclusive RFC3339 end of the period, echoed from the query."
           },
+          "items_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Inclusive RFC3339 start of the listed items on submitted_at: from, or retention_hours before the read when from is earlier. Quotes older than that are not kept."
+          },
+          "notice": {
+            "enum": [
+              "BEFORE_RETENTION",
+              null
+            ],
+            "description": "BEFORE_RETENTION when from is before quote history's retention, so the items start later, at items_from; fill_rate still covers the whole period. Null when the items cover the whole period. Request a period inside the last retention_hours to list all of its quotes."
+          },
+          "retention_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many hours back quote history lists quotes: items_from is never earlier than this many hours before the read."
+          },
           "fill_rate": {
             "oneOf": [
               {
@@ -37089,7 +38565,7 @@
                 "type": "null"
               }
             ],
-            "description": "The period's fill rate, on a list's first page (no cursor); null on later pages."
+            "description": "The period's fill rate, from from to through whatever items_from is, on a list's first page (no cursor); null on later pages. An edge of the period before the UTC day 48 hours back counts its whole hour."
           },
           "items": {
             "type": "array",
@@ -37427,7 +38903,7 @@
           "NOT_SELECTED",
           "RFQ_CANCELLED"
         ],
-        "description": "Where the quote stands now. OPEN: live and acceptable. AWAITING_CONFIRMATION: the taker accepted it and the maker has not answered within its two-second deadline yet. ACCEPTED: the maker confirmed and the trade is queued or on its way to chain. FILLED: the trade committed on chain. FAILED: the trade reverted or expired unexecuted. DECLINED: the maker declined the acceptance. TIMED_OUT: the maker did not answer the acceptance in time. CANCELLED: the maker withdrew the quote. REPLACED: the maker's newer quote on the same RFQ replaced it. EXPIRED: it or its RFQ lapsed unaccepted. NOT_SELECTED: the RFQ's taker accepted another quote first. RFQ_CANCELLED: the taker cancelled or replaced the RFQ."
+        "description": "Where the quote stands now. OPEN: live and acceptable. AWAITING_CONFIRMATION: the taker accepted it and the maker has not answered within its two-second deadline yet. ACCEPTED: the maker confirmed and the trade is queued or on its way to chain. FILLED: the trade committed on chain. FAILED: the trade reverted or expired unexecuted. DECLINED: the maker declined the acceptance. TIMED_OUT: the maker did not answer the acceptance in time. CANCELLED: the maker withdrew the quote. REPLACED: the maker's newer quote on the same RFQ replaced it. EXPIRED: it or its RFQ lapsed unaccepted. NOT_SELECTED: the RFQ's taker accepted another quote first. RFQ_CANCELLED: the taker or venue ended the RFQ while the quote had time left, including when a Polymarket leg paused."
       },
       "QuoteList": {
         "type": "object",
@@ -38346,15 +39822,28 @@
         ],
         "properties": {
           "vault_address": {
-            "description": "The vault running off, lowercase; the Exit's EIP-712 verifying contract (domain TotalisParlay, version eip712_version, chain ID of the deployment).",
+            "description": "The vault running off. Use this address as the Exit's verifying contract and the deployment's chain ID.",
             "$ref": "#/components/schemas/LowercaseNonZeroAddress"
           },
+          "eip712_name": {
+            "description": "Sign the Exit with this vault's domain name. Use TotalisParlay when absent, even if the active vault uses Totalis.",
+            "$ref": "#/components/schemas/VaultEip712Name"
+          },
           "eip712_version": {
-            "description": "EIP-712 domain version of that vault's Exit: 1 for an outcome-leg vault, 2 for a vault v2. Clients that predate it sign version 1.",
-            "enum": [
-              "1",
-              "2"
-            ]
+            "description": "Sign the Exit with this vault's domain version. Use 1 when absent.",
+            "$ref": "#/components/schemas/eip712_version"
+          },
+          "core_exit": {
+            "description": "Verified router named by this vault for a device-signed SWEEP. Sign with this row's vault and domain, never the active deployment's.",
+            "$ref": "#/components/schemas/CoreExitDeployment"
+          },
+          "sweep_pending": {
+            "description": "True while the embedded wallet worker holds an unexpired intent for this vault. An admitted move appears in pending_core_exits.",
+            "type": "boolean"
+          },
+          "vault_balance": {
+            "description": "Cash owned in this earlier vault before reservations, in atomic USDC. Read at the same block as wallet_usdc and active vault cash. Include it once in portfolio value, never in available Cash. Absent without a shared chain observation.",
+            "$ref": "#/components/schemas/CommonAmount"
           },
           "vault_free": {
             "description": "Free cash in that vault in atomic USDC (6 decimals): at most what one Exit may move.",
@@ -38364,8 +39853,26 @@
             "description": "Exits from that vault leaving or awaiting their HyperCore credit, in atomic USDC.",
             "$ref": "#/components/schemas/CommonAmount"
           },
+          "pending_core_exit": {
+            "description": "The transfer counted in pending_core_exits. Match updates by exit_id. The amount may already be in vault_balance or HyperCore spot. Never add it to either balance.",
+            "type": "object",
+            "required": [
+              "exit_id",
+              "sent"
+            ],
+            "properties": {
+              "exit_id": {
+                "description": "The same transfer ID as in GET /v1/me/core-exits and CORE_EXIT_UPDATED.",
+                "$ref": "#/components/schemas/Uuid"
+              },
+              "sent": {
+                "description": "True once a deposit receipt proves the debit. Any vault_balance in this reply already reflects it. False leaves the debit uncertain. Check HyperCore for the actual credit.",
+                "type": "boolean"
+              }
+            }
+          },
           "freshness": {
-            "description": "CURRENT when that vault's projection is current; STALE when it lags, so the amounts may be behind and never authorize a claim.",
+            "description": "CURRENT when financial actions are enabled and this vault's current projection agrees with the observed balance. STALE never authorizes a claim or sweep.",
             "enum": [
               "CURRENT",
               "STALE"
@@ -38402,7 +39909,7 @@
         }
       },
       "RunOffClaimCommand": {
-        "description": "The account wallet's signed EIP-712 Exit of the account's cash in a vault running off, to the account's own wallet; Totalis relays it and pays the gas. The credential names the account: the Exit's account and to are both the credential's account wallet, so the body carries only the vault and the signed terms.",
+        "description": "An EIP-712 Exit from an earlier vault to the account's own wallet. The SDK uses the owner signer. The API also accepts a valid device agent signature for that vault. Both account and to must be the credential's account wallet, so the body carries only the vault and the signed terms. Totalis relays the Exit and pays the gas.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -38418,7 +39925,7 @@
             "$ref": "#/components/schemas/LowercaseNonZeroAddress"
           },
           "amount": {
-            "description": "Atomic USDC (6 decimals) to move; at most vault_free. An account whose wallet is not a Totalis embedded wallet moves at least 1 USDC (1000000).",
+            "description": "Atomic USDC (6 decimals) to move, from sponsored_withdrawal_minimum through vault_free. The 1 USDC minimum applies only to standalone wallets, not external wallets linked through Privy.",
             "$ref": "#/components/schemas/CommonAmount"
           },
           "expiry": {
@@ -39243,6 +40750,145 @@
         "format": "uuid",
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
       },
+      "VaultAgent": {
+        "title": "VaultAgent",
+        "type": "object",
+        "required": [
+          "agent",
+          "valid_until",
+          "nonce",
+          "copy_agent"
+        ],
+        "properties": {
+          "vault_address": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "With scope=all, the verifying contract for this grant and its revoke."
+          },
+          "run_off": {
+            "type": "boolean",
+            "description": "With scope=all, true for a vault that can only revoke grants."
+          },
+          "terminal_revoke": {
+            "type": "boolean",
+            "description": "With scope=all, true only if this live grant has the maximum uint64 nonce and its vault accepts that same nonce for a revoke. Absent otherwise."
+          },
+          "eip712_name": {
+            "$ref": "#/components/schemas/VaultEip712Name",
+            "description": "The grant's signing domain name. Defaults to TotalisParlay for older vaults."
+          },
+          "eip712_version": {
+            "$ref": "#/components/schemas/eip712_version",
+            "description": "With scope=all, the grant's signing domain version."
+          },
+          "agent": {
+            "$ref": "#/components/schemas/Address",
+            "description": "The agent key."
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/UInt64String",
+            "description": "Unix seconds the grant lasts until."
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/UInt64String",
+            "description": "The grant's nonce. A new grant or revoke must exceed it unless terminal_revoke permits revoking at the maximum nonce."
+          },
+          "copy_agent": {
+            "type": "boolean",
+            "description": "A server-held copy agent rather than a device's key."
+          }
+        }
+      },
+      "VaultAgentGrant": {
+        "title": "VaultAgentGrant",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agent",
+          "valid_until",
+          "nonce",
+          "signature"
+        ],
+        "properties": {
+          "vault_address": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "The vault this signature names. Defaults to the active vault. An earlier vault accepts revocations only."
+          },
+          "agent": {
+            "$ref": "#/components/schemas/LowercaseNonZeroAddress",
+            "description": "The key a device of the account holds; not the account, not a copy agent."
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/UInt64String",
+            "description": "Unix seconds the grant lasts until, at most 180 days away; 0 revokes."
+          },
+          "nonce": {
+            "$ref": "#/components/schemas/UInt64String",
+            "description": "Above the agent's last grant; the current unix time works."
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature65",
+            "description": "The account's EIP-712 signature over AgentGrant(address account,address agent,uint64 validUntil,uint64 nonce) in the vault's domain: validUntil and nonce are this body's valid_until and nonce."
+          }
+        }
+      },
+      "VaultAgents": {
+        "title": "VaultAgents",
+        "type": "object",
+        "required": [
+          "account",
+          "agents",
+          "next_cursor",
+          "has_more"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Address",
+            "description": "The account wallet the agents sign for."
+          },
+          "agents": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Live grants, by agent address.",
+            "items": {
+              "$ref": "#/components/schemas/VaultAgent"
+            }
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor",
+            "description": "Cursor for the next page; null when has_more is false."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether more agents follow next_cursor."
+          }
+        }
+      },
+      "VaultEip712Name": {
+        "enum": [
+          "TotalisParlay",
+          "Totalis"
+        ]
+      },
+      "VaultRequestResolution": {
+        "title": "VaultRequestResolution",
+        "type": "object",
+        "required": [
+          "operation_id"
+        ],
+        "properties": {
+          "operation_id": {
+            "description": "Original operation ID if admitted, null if permanently blocked.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Hash32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "VaultWithdrawal": {
         "description": "Owner-signed EIP-712 Exit that moves the withdrawal's shortfall from the vault to the embedded wallet; Totalis relays it and pays gas. The signed Exit's `account` and `to` are both the caller's embedded wallet, which the venue fills in.",
         "type": "object",
@@ -39339,6 +40985,10 @@
             ],
             "description": "EMBEDDED for a Privy embedded wallet, whose free vault cash Totalis moves to HyperCore in the background; EXTERNAL for an account that signs in with an external wallet, which has no such sweep. Servers before contract 147 omit it."
           },
+          "sponsored_withdrawal_minimum": {
+            "$ref": "#/components/schemas/CommonAmount",
+            "description": "Smallest sponsored withdrawal, Core exit or run-off claim in atomic USDC (6 decimals). Privy logins, including external wallets, can move one atom. Standalone wallets need 1000000. Earlier servers omit this field."
+          },
           "public_profile": {
             "type": "boolean",
             "description": "Whether the account has a public trader profile. Every account does until it is erased; servers before contract 304 let an account turn it off. Servers before contract 190 omit it."
@@ -39366,6 +41016,19 @@
           "badge_history": {
             "$ref": "#/components/schemas/BadgeHistory",
             "description": "All badges the account earned, including past wins, even with its public profile off."
+          }
+        }
+      },
+      "VenueTime": {
+        "type": "object",
+        "required": [
+          "server_time"
+        ],
+        "properties": {
+          "server_time": {
+            "$ref": "#/components/schemas/CommonTimestamp",
+            "minLength": 24,
+            "description": "UTC time on the venue server when it answered this request, in RFC 3339 with millisecond precision."
           }
         }
       },
@@ -39844,6 +41507,13 @@
           "DISCARDED"
         ],
         "description": "Where the accept's `core_transfer` stands; absent when it carried none. `HELD`: stored, not sent yet. `SENT`: sent or being sent, with no answer from Hyperliquid yet, or none before the trade stopped waiting; whether it arrived is unknown. `LANDED`: Hyperliquid answered ok, so the USDC moved to the wallet. `PROCESSED`: its nonce was already spent, which does not show that it moved. `REFUSED`: Hyperliquid refused it; nothing moved. `DISCARDED`: never sent and never will be (the maker passed, the vault's cash covered the stake, or it moved more than the wallet's part). Only `LANDED` shows the move. It says where the transfer stands, never why the acceptance ended: a `FAILED` acceptance's `reason` says that when present, and only `INSUFFICIENT_WALLET_USDC` means the wallet's USDC fell short, whatever the transfer did."
+      },
+      "eip712_version": {
+        "enum": [
+          "1",
+          "2"
+        ],
+        "description": "The vault's EIP-712 domain version. Use 1 when absent. On V2, Quote and TakerAccept sign resolver legs and refund_after."
       },
       "operation_id": {
         "$ref": "#/components/schemas/Bytes32",
