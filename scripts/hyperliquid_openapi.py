@@ -80,7 +80,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ],
     ),
     "Account": (
-        "Your identity, balances, activity, RFQs, quotes, acceptances, operations, withdrawals, deposits and HyperCore exits.",
+        "Your identity, balances, activity, RFQs, quotes, acceptances, operations, vault agents, withdrawals, deposits and HyperCore exits.",
         [
             ("GET /v1/me", "Get identity", "Account"),
             ("GET /v1/me/balances", "Get balances", "Account"),
