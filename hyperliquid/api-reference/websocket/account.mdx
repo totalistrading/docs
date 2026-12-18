@@ -82,13 +82,15 @@ Repeat after `CURSOR_RESET`.
 | `event_type` | When | `payload` |
 | --- | --- | --- |
 | `RFQ_CREATED` | You created an RFQ, or any RFQ opened (with `open_rfqs`) | The open RFQ, as [Get RFQ](/hyperliquid/api-reference/rfqs/get-rfq), without `status` |
-| `RFQ_ACCEPTED`, `RFQ_CANCELLED`, `RFQ_FAILED` | An RFQ ended | `rfq_id`, `status`, `reason`, `created_at` and `expires_at`. `reason` is set only on `RFQ_FAILED`: `REVERTED`, `EXPIRED_UNEXECUTED` or `INSUFFICIENT_CASH`. |
+| `RFQ_ACCEPTED`, `RFQ_CANCELLED`, `RFQ_FAILED`, `RFQ_DECLINED` | An RFQ ended. `RFQ_CANCELLED` also covers an RFQ Totalis closed because your stream went quiet or you opened more than you can hold. `RFQ_DECLINED`: every maker that could answer declined. An RFQ that reaches `expires_at` sends no event. | `rfq_id`, `status`, `reason`, `created_at` and `expires_at`. `reason` is set only on `RFQ_FAILED`: `REVERTED`, `EXPIRED_UNEXECUTED` or `INSUFFICIENT_CASH`. |
 | `QUOTE_CREATED` | Your RFQ has a new best quote. You only ever see the best quote on an RFQ, never the others. | The quote: `quote_id`, `rfq_id`, `kind`, `sequence`, `payout` (entry) or `price` (bid), and `signing` with the `entry`, `sell_back` or `transfer` terms you sign to accept |
 | `QUOTE_REMOVED` | The quote you were shown left your RFQ or stopped being the best | `rfq_id`, `quote_id`, `status`: `CANCELLED`, `REPLACED` or `ACCEPTED`. A better quote, or a quote Totalis renews, removes the old one as `REPLACED` and arrives as a new `QUOTE_CREATED`. After `CANCELLED`, the next best quote, if any, arrives as `QUOTE_CREATED`. A quote that is the best again comes back under the same `quote_id`. |
+| `ACCEPTANCE_UPDATED` | One of your acceptances started, or its status changed (including `TIMED_OUT`) | The acceptance. While `PENDING_CONFIRM`, it is the item [List my acceptances](/hyperliquid/api-reference/account/list-my-acceptances) returns: upsert it by `acceptance_id`. Any other status means it left that list. An `ACCEPTED` trade continues as `OPERATION_UPDATED`. |
 | `OPERATION_UPDATED` | An operation changed status | `operation_id`, `kind`, `status`, `transaction_hash`, `updated_at` |
-| `POSITION_OPENED`, `POSITION_TRANSFERRED`, `POSITION_SETTLED`, `POSITION_CLOSED`, `POSITION_UPDATED` | A position changed on-chain | `position_id`, `block_number`, `log_index`. Read the position. |
+| `POSITION_OPENED`, `POSITION_TRANSFERRED`, `POSITION_SETTLED`, `POSITION_CLOSED`, `POSITION_UPDATED` | A position changed on-chain. When you sell a position to another maker, you get `POSITION_CLOSED` and the buyer `POSITION_TRANSFERRED`. | `position_id`, `block_number`, `log_index`. Read the position. |
 | `VAULT_BALANCE_CHANGED` | Your vault balance changed | `address`, `amount` (the new balance), `transaction_hash`, `status` |
 | `WALLET_BALANCE_CHANGED` | A USDC transfer touched your wallet | `address`, `transaction_hash`, `block_number` |
 | `WALLET_FUNDING_UPDATED` | An acceptance's wallet funding changed | `acceptance_id`, `status`, `updated_at` |
 | `WITHDRAWAL_UPDATED` | A withdrawal changed | The withdrawal, as [Get withdrawal](/hyperliquid/api-reference/withdrawals/get-withdrawal) |
 | `CORE_EXIT_UPDATED` | A HyperCore exit changed | `exit_id`, `status`, `updated_at` |
+| `NOTIFICATION_CREATED` | The app recorded a notification for you | `notification_id`, `kind`. Ignore kinds you don't use. |

@@ -101,7 +101,7 @@ what it can cost you:
 | Confirm | Holds |
 | --- | --- |
 | Entry | Its worst case, `payout - net stake`. |
-| `SELL_BACK` | Its `price`, less the position's net stake and the worst case it releases. Never below zero: a buyback that frees capital holds nothing. |
+| `SELL_BACK` | Its `price`, less the position's net stake and the worst case it releases, never below zero. A bid is at most the position's `payout`, so this holds nothing unless a [collateral reduction](#reduce-collateral) is in force. With one, closing the position can free less than its worst case, and the buyback can hold the difference. |
 
 - Each entry and `SELL_BACK` confirm is checked against `free_collateral` less the fills you confirmed that are
   not yet on-chain. If several of your quotes are accepted at once, a later confirm can fail with
@@ -360,11 +360,20 @@ Every `amount` is atomic USDC (6 decimals). To build each call with the SDK, use
 
 ```solidity
 interface ITotalisMakerVault {
+    function openMakerVault(address quoteSigner) external returns (uint64 makerId);
+    function setQuoteSigner(uint64 makerId, address signer) external;
     function depositMaker(uint64 makerId, address expectedController, uint128 amount) external;
     function withdrawMaker(uint64 makerId, uint128 amount, address to) external;
     function resetDiscount(uint64 makerId) external;
 
     function makerOf(address controller) external view returns (uint64 makerId);
+    function makers(uint64 makerId) external view returns (
+        address controller, address quoteSigner, uint128 vault, uint128 stakeEscrow, uint128 payableOwed,
+        uint128 grossOpen, uint128 discount, uint128 settledTurnover, uint64 lastReduceAt
+    );
+
+    event MakerOpened(uint64 indexed makerId, address indexed controller, address quoteSigner);
+    event MakerSignerSet(uint64 indexed makerId, address quoteSigner);
 
     event MakerDeposited(uint64 indexed makerId, address payer, uint128 amount);
     event MakerWithdrawn(uint64 indexed makerId, uint128 amount, address to);
@@ -374,10 +383,13 @@ interface ITotalisMakerVault {
 
 | Call | Sent by | Does |
 | --- | --- | --- |
-| USDC `approve(vault, amount)`, then `depositMaker` | Any wallet | Pulls `amount` from the sender into your maker vault. `expectedController` is your maker wallet (`controller` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)); any other reverts `ControllerMismatch()`. |
+| `openMakerVault` | The wallet that becomes the controller | Opens your maker with `quoteSigner` as its signer. Pass the controller's own address to sign fills with it. Reverts `MakerExists()` if the wallet already has a maker: one maker per wallet, and the controller never changes. |
+| `setQuoteSigner` | The controller | Replaces the quote signer once mined. The zero address stops all quoting: every accept reverts `NoQuoteSigner()` until a signer is set again ([Agent wallets](/hyperliquid/agent-wallets#quote-signer-for-market-makers)). |
+| USDC `approve(vault, amount)`, then `depositMaker` | Any wallet | Pulls `amount` from the sender into your maker vault. `expectedController` is your maker wallet (`controller` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)); any other reverts `ControllerMismatch()`. Reverts `ZeroAmount()` for `0`. |
 | `withdrawMaker` | The controller | Pays `amount` to `to` in the same transaction, with no request or delay. Ask for at most the `MAKER_WITHDRAW` action in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital). Reverts `InsufficientFree()` or `MakerShort()` if it would leave your positions uncovered, `ZeroAmount()` for `0`, and `ZeroAddress()` or `SelfAddress()` when `to` is the zero address or the vault. |
 | `resetDiscount` | The controller or Totalis's guardian | Sets your collateral discount to zero. |
 | `makerOf` | Anyone, as a view call | Your maker ID, or `0` for a wallet without a maker. |
+| `makers` | Anyone, as a view call | Your maker's controller, quote signer and on-chain balances. |
 
 | Revert | When |
 | --- | --- |

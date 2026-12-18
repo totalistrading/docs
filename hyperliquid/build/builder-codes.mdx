@@ -10,6 +10,10 @@ opens, and the fees they pay, count toward your share. It adds nothing to what t
 Codes look like `tot_rfq_production_` followed by 32 hex characters. Totalis issues them: see
 [Get access](/hyperliquid/build/overview#get-access).
 
+A Totalis builder code is not a Hyperliquid builder code. It attributes RFQs, which trade on the Totalis vault.
+A single traded on the HyperCore order book carries the Totalis builder fee on Hyperliquid instead
+([Limits](/hyperliquid/limits-and-fees)), and earns no revenue share.
+
 | Code | Counts |
 | --- | --- |
 | Account code | On every RFQ from an account you admitted. One per environment. You send nothing. |
@@ -54,7 +58,8 @@ client that creates the RFQ itself must send them in that order too: `rfqLegsInO
 - A refused code is `400 INVALID_REQUEST` with a field violation on `/builder_code`, and no RFQ is created.
 - A code is recorded once, when the RFQ is created, and never changes.
 - Cash-out RFQs take no builder fields: a position keeps the attribution of the RFQ that opened it.
-- New origins and codes take effect within 30 seconds.
+- A new or revoked code takes effect at once. A new origin takes effect within the refresh time on
+  [Limits](/hyperliquid/limits-and-fees).
 
 ## Reports and payouts
 
@@ -78,11 +83,15 @@ const report = await partner.report({ from: "2026-10-01", to: "2026-11-01" });
 
 | Field | Contents |
 | --- | --- |
+| `partner`, `as_of` | Your partner slug, and when the report was read |
+| `from`, `to` | The range read, as UTC days |
+| `users` | `admitted_wallets`: wallets you admitted. `accounts`: accounts attributed to you. |
+| `open_positions` | Your open `positions` and their `stake` now |
 | `balance` | All time. `fees` charged on your positions; `accrued`, each terms period's fees times its share, rounded down; `paid`; and `owed`, which is `accrued - paid`. `unpriced_fees` were charged before your first terms and earn nothing. `share_bps` is your current share, in basis points. |
 | `terms` | Every terms entry, oldest first: `effective_from` (a UTC day) and `share_bps`. |
-| `days` | Each UTC day in the range with fees: positions opened (`positions`), their stake, and the entry (`taker_fees`), winnings and cash-out (`buyback_fees`) fees, with the `share_bps` in force that day. |
-| `totals` | The range's days added up. |
-| `payouts` | Every payout to you, newest first: its period, payout address, `amount`, `status`, and each USDC transfer with its transaction hash, checked on-chain. |
+| `days` | Each UTC `day` in the range with fees, with the `share_bps` in force that day: positions opened (`positions`) and their `stake_volume`; the entry (`taker_fees`), winnings (`winnings_fees`) and cash-out (`buyback_fees`) fees and their sum (`total_fees`); `cashouts` and `cashout_volume`; `active_traders` and `new_accounts`. |
+| `totals` | The range's days added up, with the same fields. |
+| `payouts` | Every payout to you, newest first: `payout_id`, its period (`period_start`, `period_end`), `payout_address`, `amount`, `counted`, `status`, `queued_at`, `closed_at`, and `transfers`: each USDC transfer's `transaction_hash`, `outcome`, `moved`, `recorded_at` and `resolved_at`, checked on-chain. |
 
 | Range | Rule |
 | --- | --- |
@@ -101,10 +110,31 @@ const report = await partner.report({ from: "2026-10-01", to: "2026-11-01" });
 | `400 INVALID_QUERY` | `from` or `to` is not a date, only one was sent, `from` is not before `to`, or they are more than 366 days apart |
 | `401 UNAUTHENTICATED` | The server key is unknown or revoked, or your partner is suspended |
 | `403 FORBIDDEN` | The request has an `Origin`, or a credential other than your server key. Read reports from your server. |
-| `429 RATE_LIMITED` | More than 60 reports a minute |
+| `429 RATE_LIMITED` | Over the report rate limit on [Limits](/hyperliquid/limits-and-fees). Wait for `Retry-After`. |
+| `503 SOURCE_UNAVAILABLE` | The report could not be read. Retry after `Retry-After`. |
 
-For a per-position list of fees, each with its transaction hash, email
-[founders@totalis.trade](mailto:founders@totalis.trade). To change your payout address, email us from your
+### Every fee, one by one
+
+[List partner fills](/hyperliquid/api-reference/partners/list-partner-fills) pages through each fee event on
+positions your codes opened, oldest first: an opening (`ACCEPT`), a claim of winnings (`CLAIM`) or a cash-out
+(`CASH_OUT`). Each fill names the `wallet`, `position_id`, `legs`, `amount`, `fee`, `stake`, `payout`, the
+`share_bps` in force, its `time`, and its `block_number`, `log_index` and `transaction_hash`.
+
+```ts
+let cursor: string | undefined;
+do {
+  const page = await partner.fills({ from: "2026-10-01", to: "2026-11-01", cursor });
+  for (const fill of page.fills) record(fill);
+  cursor = page.next_cursor ?? undefined;
+  if (!page.has_more) break;
+} while (cursor);
+```
+
+It takes the same `from` and `to` as the report, and the same errors, plus `400 INVALID_CURSOR`. `next_cursor`
+follows the last fill even on the last page: keep it, and read new fills later with the same `from` and a later
+`to`.
+
+To change your payout address, email [founders@totalis.trade](mailto:founders@totalis.trade) from your
 registered contact.
 
 ## Rotation and revocation

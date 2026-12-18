@@ -38,10 +38,10 @@ Requirements:
 - Price on net_stake, never stake. Amounts are atomic USDC strings with 6 decimals: use bigint.
 - Size every quote so payout - net_stake fits MAKER_QUOTE in the maker's capital.
 - Decline in lastLook when a fresh price no longer supports the accepted payout. Answer well within
-  the confirm deadline: no slow work before the answer.
+  the confirm deadline: read only what the price needs, in parallel, and nothing else before the answer.
 - Ignore fields you don't know, and treat an unknown enum value as a state you can't act on.
 - On SIGINT and SIGTERM, await maker.close().
-- Give me one file, the npm install line, and the command to run it. Do not invent endpoints, fields
+- Give me one ES module file (.mts), the npm install line, and the command to run it. Do not invent endpoints, fields
   or SDK functions that are not on these pages.
 ```
 
@@ -72,10 +72,11 @@ about one game, such as a team's win and the game's total. Price those together,
 ```bash
 npm install @totalis/hip4-client viem
 npm install -D tsx
-TOTALIS_MAKER_KEY=ttk_... TOTALIS_MAKER_ID=... TOTALIS_WALLET_KEY=0x... npx tsx bot.ts
+TOTALIS_MAKER_KEY=ttk_... TOTALIS_MAKER_ID=... TOTALIS_WALLET_KEY=0x... npx tsx bot.mts
 ```
 
-```ts bot.ts
+```ts bot.mts
+import { outcomeCoin } from "@totalis/hip4-client";
 import { createMaker, type EntryRfq, type MakerAcceptance } from "@totalis/hip4-client/maker";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -85,7 +86,6 @@ const MAX_SPREAD = 0.05; // skip a leg whose best ask - best bid is wider than 5
 const MAX_NET_STAKE = 100_000_000n; // skip RFQs above 100 USDC of net stake
 const BOOK_TTL_MS = 1_000; // reuse a Hyperliquid book read for 1 second when quoting
 const LAST_LOOK_TTL_MS = 250; // at most this old when re-pricing an accept
-const MAX_MULTIPLIER = 1_000n; // the maximum payout multiplier on Limits and fees
 
 const maker = createMaker({
   environment: "production",
@@ -99,7 +99,7 @@ const maker = createMaker({
 
 // Hyperliquid books, read by coin: "#" + (10 * outcome_id + side), side 0 for YES and 1 for NO.
 type Leg = { readonly outcome_id: string; readonly side: "YES" | "NO" };
-const coinOf = (leg: Leg) => `#${10 * Number(leg.outcome_id) + (leg.side === "YES" ? 0 : 1)}`;
+const coinOf = (leg: Leg) => outcomeCoin(leg.outcome_id, leg.side);
 const books = new Map<string, { at: number; ask: number; spread: number }>();
 
 async function bestAsk(leg: Leg, maxAgeMs: number): Promise<number | undefined> {
@@ -144,7 +144,7 @@ async function price(legs: readonly Leg[], netStake: bigint, maxAgeMs = BOOK_TTL
   if (asks.some((ask) => ask === undefined)) return undefined;
   const fair = asks.reduce((product: number, ask) => product * ask!, 1);
   const payout = BigInt(Math.floor((Number(netStake) / fair) * (1 - EDGE)));
-  return payout <= netStake * MAX_MULTIPLIER ? payout : undefined;
+  return payout;
 }
 
 // MAKER_QUOTE in your capital is the most a new quote may promise (payout - net stake).
@@ -192,7 +192,7 @@ maker.onRfq(
 );
 
 async function stop() {
-  await maker.close(); // cancels your open quotes, then closes the stream
+  await maker.close(); // cancels your open quotes and closes the stream
   process.exit(0);
 }
 process.once("SIGINT", stop);
@@ -206,7 +206,6 @@ process.once("SIGTERM", stop);
 | `MAX_NET_STAKE` | Passes on larger RFQs. |
 | `BOOK_TTL_MS` | How long a book read is reused. Hyperliquid limits info requests per IP. |
 | `LAST_LOOK_TTL_MS` | How old a book may be when the bot re-prices an accept. It reads every leg at once, to answer well inside the [confirm deadline](/hyperliquid/limits-and-fees). |
-| `MAX_MULTIPLIER` | Passes on a payout above the maximum payout multiplier on [Limits and fees](/hyperliquid/limits-and-fees). Keep it equal to that page. |
 
 The starter bot reads books over HTTP. A bot that quotes many RFQs should hold Hyperliquid's WebSocket
 `l2Book` subscription for each coin instead, and price from the latest book
@@ -219,8 +218,8 @@ The starter bot reads books over HTTP. A bot that quotes many RFQs should hold H
 | Prices on `stake` | Prices on `net_stake`. The taker fee comes off `stake` first. |
 | `Number` or floats for amounts sent to Totalis | `bigint` atomic USDC, 6 decimals |
 | A quote while an accept waits for an answer | The SDK holds it back. Raw API calls get `409 STATE_CONFLICT`. |
-| Slow work before answering an accept | A cached price and a loaded signer. A missed deadline withdraws your open quotes and counts as a miss ([Honour multiplier](/hyperliquid/liquidity-rewards#honour-multiplier)). |
+| Slow work before answering an accept | Book reads in parallel, reused while fresh, and a loaded signer. The starter bot re-reads a book older than `LAST_LOOK_TTL_MS`, so keep that short and the reads parallel. A missed deadline withdraws your open quotes and counts as a miss ([Honour multiplier](/hyperliquid/liquidity-rewards#honour-multiplier)). |
 | A confirm the bot can't cover | Size quotes from `MAKER_QUOTE`. A capacity error after an accept counts as a miss. |
 | A strict schema that rejects new fields | Ignore unknown fields ([Compatibility](/hyperliquid/guides/market-making#compatibility)). |
 | A cash-out bid without `legState` | `maker.readCashoutPosition(rfq)`, then `maker.bid(rfq, { price, legState })` |
-| An exit without `maker.close()` | Quotes stay up until a missed confirm withdraws them. |
+| An exit without `maker.close()` | There is no cancel-on-disconnect. Quotes stay up, and takers can accept them, until a missed confirm withdraws them. |

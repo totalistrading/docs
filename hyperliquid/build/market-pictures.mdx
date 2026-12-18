@@ -4,7 +4,8 @@ icon: 'image'
 description: 'Show the team crests, league logos, coins and portraits the Totalis app shows on every HIP-4 market, from outcome IDs alone, with one public read.'
 ---
 
-`GET /v1/market-display` returns the name and pictures of up to 100 markets, given their outcome IDs. They are the
+`GET /v1/market-display` returns the name and pictures of several markets at once (up to the
+[limit](/hyperliquid/limits-and-fees)), given their outcome IDs. They are the
 pictures the Totalis app draws, picked by the same rules, so a market looks the same on your page as in the app.
 
 - It needs no key and allows every origin, so your page can call it from the browser.
@@ -17,7 +18,8 @@ curl "https://hip4-api.totalis.trade/v1/market-display?outcome_ids=1473,1474"
 ```
 
 `outcome_ids` holds the IDs comma-separated, in ascending order, with no repeats. Anything else is
-`400 INVALID_QUERY`. Ask once per screen with every market it shows.
+`400 INVALID_QUERY`. Ask once per screen with every market it shows. Add `light=true` to also get each picture's
+rendition for light backgrounds ([Draw a picture](#draw-a-picture)).
 [List markets](/hyperliquid/api-reference/markets/list-markets) and
 [List questions](/hyperliquid/api-reference/markets/list-questions) give you the outcome IDs.
 
@@ -42,6 +44,7 @@ const display = unwrap(
     {
       "outcome_id": "1473",
       "title": "Arsenal",
+      "picks": [{ "name": "Arsenal", "no": false }, { "name": "Arsenal", "no": true }],
       "native": { "name": "template:sportsTournamentParticipant", "...": "..." },
       "pictures": {
         "market": { "kind": "SUBJECT", "key": "league:english premier league" },
@@ -84,10 +87,11 @@ const display = unwrap(
 | Field | What it holds |
 | --- | --- |
 | `outcomes[].title` | The market's English title, the same as on [Get market](/hyperliquid/api-reference/markets/get-market) |
+| `outcomes[].picks` | What holding Yes, then No, backs, in a few English words, for a line that lists several picks, such as a Combo's legs: `Pistons`, `Knicks +2.5`, `BTC above $100,000`. With `no: true`, say No ahead of `name`. |
 | `outcomes[].pictures` | Which picture to draw in each place the market appears: [Which picture where](#which-picture-where) |
 | `subjects` | Each team, league, person or asset the pictures name, once, by key |
 | `native`, `templates` | The market exactly as Hyperliquid lists it, to name markets yourself, in your own language |
-| `pending` | IDs listed moments ago that Totalis has not recorded yet. Ask again shortly. |
+| `pending` | IDs higher than any market Totalis has recorded: a market listed moments ago, or an ID that does not exist. Ask again later, and stop asking for an ID that stays `pending`. |
 | `not_recorded` | IDs Totalis holds nothing for. Nothing names or pictures them. |
 | `imagery_publication` | The set of pictures the answer was drawn from. It changes when Totalis adds or replaces pictures. |
 
@@ -119,10 +123,12 @@ For a subject with an image:
 - `fit: "PHOTO"` covers the whole square, such as a portrait or a flag. Let it fill the circle.
 - `variants` are square WebP files at 64, 128 and 256 pixels. Pick the smallest one at least as large as the
   rendered size times the device pixel ratio. A URL never changes content, so cache it forever.
+- `variants` suit dark backgrounds. Asked with `light=true`, an image that would vanish on a light background, such
+  as a white mark, also has `light_variants` in the same sizes. Draw those on light backgrounds where present.
 - Show the coin with its `monogram` while the image loads, and keep it if the image fails.
 - Use `label` as alternative text.
 
-`palette`, when present, lists up to three of the image's colors in Oklch, most used first, such as
+`palette`, when present, lists the image's colors in Oklch, most used first, such as
 `oklch(0.5718 0.2124 22.2142)` in CSS.
 
 | Chart line | Color |
@@ -140,7 +146,7 @@ Pictures are decoration. They never carry prices, state or results.
 | Nothing `pending`, and an `imagery_publication` | `public, max-age=60` |
 | Any other | `no-store` |
 
-A browser caches by these headers on its own. From a server, send an answer's `ETag` back as `If-None-Match` to get
-`304` when nothing changed. Picture files are immutable.
+A browser caches by these headers on its own. From a server, send an answer's `ETag`, a weak one (`W/"..."`), back
+as `If-None-Match` exactly as received to get `304` when nothing changed. Picture files are immutable.
 
 The full schema is on [Get market display](/hyperliquid/api-reference/markets/get-market-display).

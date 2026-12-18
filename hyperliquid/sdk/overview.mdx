@@ -84,22 +84,31 @@ or an app.
 | --- | --- | --- |
 | `"production"` | `https://hip4-api.totalis.trade` | `wss://hip4-ws.totalis.trade` |
 
-To point at another origin, pass `baseUrl`. It serves the streams too unless you also set `streamBaseUrl`.
+To point at another origin, such as a proxy, pass `baseUrl`. It serves the streams too unless you also set
+`streamBaseUrl`. A proxy must pass `GET /v1/time` through with its `Cache-Control: no-store` and answer from the
+same URL: the SDK dates every signature from it and refuses a redirected answer.
 
 ## Options
 
-Every client takes these options.
+`createClient` and `createMakerClient` take the HTTP options. `createTotalis` and `createMaker` take them too,
+plus their own.
 
-| Option | Does |
-| --- | --- |
-| `accessToken` | A `ttk_` key, a wallet session token, or a function that returns the current one |
-| `signer` | The account's wallet, the `wallet` on `GET /v1/me`. Only flows that sign need it. It is never stored. |
-| `partnerKey` | Your `tpb_` browser key, sent as `X-Totalis-Partner`. A `tpk_` server key is refused. |
-| `headers` | Extra headers on every request and stream, such as `Origin` outside a browser |
-| `retry` | The resend policy, or `false` to send once ([Retries](/hyperliquid/sdk/resume-and-retry#retries)) |
+| Option | Taken by | Does |
+| --- | --- | --- |
+| `accessToken` | Every client but `createMaker` | A `ttk_` key, a session token, or a function that returns the current one |
+| `partnerKey` | Every client | Your `tpb_` browser key, sent as `X-Totalis-Partner`. A `tpk_` server key is refused. |
+| `headers` | Every client | Extra headers on every request and stream, such as `Origin` outside a browser |
+| `retry` | Every client | The resend policy, or `false` to send once ([Retries](/hyperliquid/sdk/resume-and-retry#retries)) |
+| `fetch` | Every client | Your own `fetch`, for a proxy or instrumentation. It must keep response headers such as `X-Totalis-Payout-Nonce`. |
+| `baseUrl`, `streamBaseUrl` | Every client; `streamBaseUrl` only `createTotalis` and `createMaker` | Another origin for REST and for streams |
+| `signer` | `createTotalis`, `createMaker` | `createTotalis`: the account's wallet, the `wallet` on `GET /v1/me`; only flows that sign need it. `createMaker`: the maker's quote signer. Never stored. |
+| `agent` | `createTotalis` | A [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) that signs accepts, cash-outs and Exits to the account in place of `signer` |
+| `clock` | `createTotalis`, `createMaker`, `signInWithWallet` | A shared `VenueClock`. Pass one client's `clock` to the others so they read venue time once. |
+| `stream` | `createTotalis`, `createMaker` | Stream options, such as a resume `cursor` or extra `subscription` fields ([Streams](/hyperliquid/sdk/streams)) |
 
 `createMaker` takes `apiKey` (the maker's `ttk_` key) and `makerId` in place of `accessToken`, and `chain`, a
-HyperEVM RPC, to read cash-out positions ([`bid`](/hyperliquid/sdk/making#quote)).
+HyperEVM RPC, to read cash-out positions ([`bid`](/hyperliquid/sdk/making#quote)). `createPartnerServer` takes
+only `environment` and `serverKey`, your `tpk_` key.
 
 A signer can be a viem account or wallet client, an EIP-1193 provider such as `window.ethereum`, or an ethers
 signer. `toTotalisSigner`, from `.../signer`, converts any of them when you need to.
@@ -107,8 +116,10 @@ signer. `toTotalisSigner`, from `.../signer`, converts any of them when you need
 ## Conventions
 
 - **Money** is atomic USDC (6 decimals), as a `bigint` or a decimal string. `25_000_000n` is 25 USDC.
-- **Time** comes from the venue. HTTP responses in the RFQ flow carry no clocks. Stream timestamps are on the
-  venue clock, which `stream.serverNow()` gives you.
+- **Time** comes from the venue. HTTP responses in the RFQ flow carry no clocks. `totalis.clock` and
+  `stream.clock` are a `VenueClock`: `now()` and `latest()` bound the venue's time, and both are `null` until it is
+  known. Signing reads `GET /v1/time` when the bound is missing and throws `VenueTimeUnavailableError` when it
+  cannot. `stream.serverNow()` is for display only: it falls back to the device clock.
 - **Commands are idempotent.** Each one is built once with its `Idempotency-Key` and resent byte for byte, so a
   retry never trades twice.
 - **Clean up.** Call `close()` on `createTotalis` and `createMaker` when you are done, to stop their streams. A
@@ -118,7 +129,7 @@ signer. `toTotalisSigner`, from `.../signer`, converts any of them when you need
 
 | Import | Holds |
 | --- | --- |
-| `@totalis/hip4-client` | `createClient`, `createTotalis`, the money and UI helpers, errors, pagination, `TotalisStream`, the HyperCore helpers |
+| `@totalis/hip4-client` | `createClient`, `createTotalis`, the money and UI helpers, errors, pagination, `TotalisStream`, `VenueClock`, the HyperCore helpers and [singles on the order book](/hyperliquid/sdk/trading#singles-on-the-order-book) |
 | `.../maker` | `createMaker`, `createMakerClient`, maker onboarding and vault transactions |
 | `.../wallet-session` | `signInWithWallet`, `signOutWallet`, `checkSignInChallenge` |
 | `.../partner` | `signAdmissionConsent`, `admissionConsentMessage`, `createPartnerServer` |
@@ -126,19 +137,19 @@ signer. `toTotalisSigner`, from `.../signer`, converts any of them when you need
 | `.../typed-data` | Builders and hashing for every signed message ([Signed messages](/hyperliquid/sdk/signing)) |
 | `.../signer` | `toTotalisSigner` |
 | `.../realtime` | `TotalisStream` and the frame types |
-| `.../errors` | The error registry, `ApiError`, `NetworkError` |
+| `.../errors` | The error registry, `ApiError`, `NetworkError`, `errorClass`, `normalizeError`, and the flow errors: `BalanceUnknownError`, `EntryError`, `ExitUnavailableError`, `RecordScopeError`, `VenueTimeUnavailableError`. `WalletApprovalError` is in the root entry. |
 | `.../version` | `sdkVersion`, the API contract version the types come from (not the package version) |
 | `.../browse`, `.../account-read` | Types only |
 
 ## Examples
 
-Runnable examples ship in `node_modules/@totalis/hip4-client/examples`.
+Runnable examples ship in `node_modules/@totalis/hip4-client/examples`. Run them with
+`TOTALIS_ENVIRONMENT=production`.
 
 | File | Shows |
 | --- | --- |
 | `onboard.mjs` | One wallet opens and funds the maker, approves the API key and signs fills. A rerun resumes where it stopped. For a hosted bot, [use a separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer) instead. |
 | `node-bot.mjs` | A maker bot that quotes entries, buys back cash-outs of positions it backs once you give it a `bid` price and a HyperEVM RPC as `chain`, and declines an accept with `lastLook` when its own check fails. Without `bid` it logs each cash-out it skips. |
-| `browser-wallet.html`, `browser-wallet.mjs` | Opening and cashing out a position from an injected wallet, with no bundler |
 | `partner-frontend.mjs` | A partner page that collects consent, signs a wallet in and trades |
 | `partner-server.mjs` | A partner server that admits a wallet with its `tpk_` key |
 

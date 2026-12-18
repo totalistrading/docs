@@ -20,8 +20,9 @@ to sign, and USDC on HyperEVM in your wallet (`usdc.address` in
 
 An RFQ stays open while your account stream is connected. Makers keep pricing it until you accept, cancel or
 disconnect. It closes a short time after your stream disconnects, and has a maximum lifetime
-([Limits](/hyperliquid/limits-and-fees#limits)). Cancel the RFQ when you stop showing its price. Create a new one
-when the legs or stake change.
+([Limits](/hyperliquid/limits-and-fees#limits)). Your account also holds a limited number of open RFQs: opening one
+more closes your oldest, which then reads `EXPIRED`. Cancel the RFQ when you stop showing its price. Create a new
+one when the legs or stake change.
 
 ## Open a position
 
@@ -29,8 +30,8 @@ when the legs or stake change.
 
 Pick [an eligible market](/hyperliquid/quickstart#1-read-a-market) and
 [request quotes](/hyperliquid/quickstart#4-request-quotes). One leg is a single. For a combo,
-send two or more legs in strictly ascending `outcome_id` order. Check the [leg rules](#leg-rules)
-for each one.
+send two or more legs in strictly ascending `outcome_id` order (the SDK sorts them for you). Check the
+[leg rules](#leg-rules) for each one.
 
 `POST /v1/rfqs` returns the ID you'll see on quotes for this request:
 
@@ -38,7 +39,8 @@ for each one.
 { "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a" }
 ```
 
-An accepted RFQ can still get no quote: each maker prices the legs and can decline.
+A created RFQ can still get no quote: each maker prices the legs and can decline. When every maker that could
+answer declines, the RFQ ends `DECLINED` and your stream gets `RFQ_DECLINED`.
 
 ### Receive the best quote
 
@@ -68,7 +70,7 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
 ```
 
 - Best means the highest payout (for a cash-out, the highest price). At the same cash-out price, a sell-back
-  ranks before a transfer, whichever came first. Otherwise the earlier quote wins a tie. A maker that keeps
+  ranks before a transfer, even if the transfer came first. Otherwise the earlier quote wins a tie. A maker that keeps
   refusing entry accepts ranks after every other maker.
 - The first quote waits a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)), so it
   is already the best of what came in.
@@ -110,16 +112,19 @@ The response waits for the maker's answer:
 | `DECLINED`, `TIMED_OUT` | The maker turned it down or did not answer. Nothing traded. The RFQ stays open: accept another listed quote at once. |
 | `CANCELLED` | The quote or RFQ went away first. Nothing traded. Accept another listed quote, or create a new RFQ if this one closed. |
 
-None of these is an error ([Errors](/hyperliquid/errors#acceptance-outcomes) says who decided each). Read later,
-an acceptance can also be `FILLED` or `FAILED`. Responses carry no clocks, so you never compare against the venue's
-clock. Response lost: [Lost accept response](#lost-accept-response).
+None of these is an error ([Errors](/hyperliquid/errors#acceptance-outcomes) says who decided each). Read with
+[Get acceptance](/hyperliquid/api-reference/quotes/get-acceptance), an acceptance can also be `PENDING_CONFIRM`
+(waiting for the maker), `FILLED` or `FAILED`. Your account stream sends `ACCEPTANCE_UPDATED` when an acceptance
+starts and when its status changes. Accept responses carry no clocks.
+Response lost: [Lost accept response](#lost-accept-response).
 
 ### Funding
 
 The accept body is only `taker_signature`. A `funding` field is refused with `400 INVALID_REQUEST`.
 
-If your free vault balance is short of the stake, the venue draws the shortfall from your wallet's USDC approval to
-WalletAccept, in the same transaction as the trade. Set the approval once with a gasless permit
+If your free vault balance is short of the stake, the venue draws the shortfall from your wallet's USDC approval,
+in the same transaction as the trade. The approved `spender` is in
+[Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval). Set the approval once with a gasless permit
 ([Create wallet approval](/hyperliquid/api-reference/deposits/create-wallet-approval)). Every entry then draws
 what it needs until it is spent.
 
@@ -200,7 +205,7 @@ Sign the terms for the bid's `kind`, then accept it like an entry quote. A cash-
 
 On `COMMITTED` the position closes for you either way. Your stream gets `POSITION_CLOSED`, and your position read
 is `CLOSED` with `reason` `SELL_BACK`, `cashout_price` and `cashout_fee`. After a transfer, the buyer and the maker
-that backs the position get `POSITION_TRANSFERRED` instead. The proceeds land in your vault balance:
+that backs the position get `POSITION_TRANSFERRED`. The proceeds land in your vault balance:
 
 - A sell-back pays `price` less the profit fee on the part above the position's `net_stake`,
   `floor((price - net_stake) * fee_bps / 10000)`. There is no fee when `price` is at or below `net_stake`
@@ -243,19 +248,22 @@ checks the same fields. A market can be a leg when all of these hold:
 | Field | Value | Otherwise |
 | --- | --- | --- |
 | `eligibility.status` | `ENABLED` | `eligibility.reason` says why the market takes no new position. |
-| `combo.status` | `OPEN` | `combo.reason` says why it can't join a Combo. `combo.opens_at` (Unix seconds) is when it will. |
-| `chance`, on both sides | Not `null` | The book is empty, dust or one-sided, so it has no price. RFQ entry refuses the leg with `CHANCE_UNAVAILABLE`. |
+| `combo.status` | `OPEN` | `combo.reason` says why it can't join a Combo. `combo.opens_at` (Unix seconds) is when it will. While `OPEN`, `combo.closes_at` (Unix seconds) is when it stops. |
+| `sides[].reference.chance`, on both sides | Not `null` | The book is empty, dust or one-sided, so it has no price. RFQ entry refuses the leg with `CHANCE_UNAVAILABLE`. |
 
 | `combo.reason` | Meaning |
 | --- | --- |
-| `OUTSIDE_WINDOW` | The event is more than 7 days away (`opens_at` is when it enters the window), its time is unknown, or its result can already be known. A sports game stays open while it is played. |
+| `OUTSIDE_WINDOW` | The event is unknown, too far away ([Combo window](/hyperliquid/limits-and-fees#trading)), or the time it starts or its result can be known is unknown. `opens_at` is when it enters the window, when known. |
+| `EVENT_PASSED` | The event has started or its result can be known. A game's winner, spread or total stays open while the game is played, until its resolution backstop. |
 | `UNLISTED_DEPLOYER` | Totalis does not list the market's deployer. |
 | `EXCLUDED` | Totalis keeps this market out of Combos. |
 
 - These fields change with the clock, the book and the market's state, so read them close to the RFQ.
-- A market can trade alone while `combo.status` is `CLOSED`.
-- Show a market's price as its `chance`, never its `value`. `value` is the raw book midpoint, so an empty book reads
-  50 cents. A `chance` of `null` means the market has no price.
+- Every RFQ leg needs `combo.status` `OPEN`, a one-leg RFQ included. A market whose Combo status is `CLOSED` can
+  still trade on the HyperCore order book.
+- Show a market's price as its `chance`, never its `value`. `value` is the book midpoint, or the mark when the book is
+  one-sided or empty, so it can show a price nobody would trade at. A `chance` of `null` means the market has no
+  price.
 - Don't estimate a Combo's payout by multiplying leg prices: legs can be related, and the quote is the price.
 
 ### Which legs combine
@@ -275,6 +283,10 @@ combines with anything. The leg count is on [Limits](/hyperliquid/limits-and-fee
 | A `side` other than `YES` or `NO` | `400 INVALID_REQUEST`. |
 | An `outcome_id` that is not a canonical decimal | `400 INVALID_REQUEST`. |
 | A leg whose market can't be a leg now ([above](#which-markets-can-be-a-leg)) | `400 INVALID_REQUEST`, with `field_violations` naming `/legs/{i}/outcome_id` and the reason in the message ([Errors](/hyperliquid/errors#codes)). |
+| An `outcome_id` that is not a current market | `400 INVALID_REQUEST`, reason `UNKNOWN_OUTCOME`. |
+| A side with no current reference price | `400 INVALID_REQUEST`, reason `REFERENCE_UNAVAILABLE` or `REFERENCE_STALE`. |
+| Two strikes on the same side of one price, such as `YES` above 100k and `YES` above 110k | `400 INVALID_REQUEST`, reason `REDUNDANT_LEGS`. The tighter strike implies the other. |
+| Picks that no single score or price can all win | `400 INVALID_REQUEST`, reason `UNWINNABLE_LEGS`. |
 
 ## Lost accept response
 

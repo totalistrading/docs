@@ -45,7 +45,7 @@ maker.onRfq(
 );
 
 process.once("SIGINT", async () => {
-  await maker.close(); // cancels your open quotes, then closes the stream
+  await maker.close(); // cancels your open quotes and closes the stream
   process.exit(0);
 });
 ```
@@ -142,10 +142,10 @@ then publish.
 | --- | --- |
 | `cancelQuote(quoteId)` | Removes one quote. While an accept of it waits for your answer, decline the accept instead ([Cancel a quote](/hyperliquid/guides/market-making#cancel-a-quote) has each response). |
 | `cancelAllQuotes()` | Removes every open quote of this maker and answers `{ cancelled, pending }`. A quote whose accept waits for your answer stays, counted in `pending`. |
-| `close()` | Cancels all your open quotes, then closes the stream. Await it before the process exits. It never rejects. |
+| `close()` | Starts `cancelAllQuotes()` and closes the stream at once. Await it before the process exits: it resolves to the cancel's answer, or `undefined` if the cancel failed. It never rejects. Quotes whose accept waits for your answer stay up, and with the stream closed they become missed confirms. |
 
-Publish again to come back. A bot that stops without `close()` keeps its quotes up until it misses a confirm,
-which withdraws all of them.
+Publish again to come back. There is no cancel-on-disconnect: a bot that stops without `close()` keeps its
+quotes up, and takers can accept them, until it misses a confirm, which withdraws all of them.
 
 ## Decline with a last look
 
@@ -184,13 +184,15 @@ answer.
 | Function or option | Does |
 | --- | --- |
 | `stream: { cursor }` | Resumes after a saved `maker.stream.cursor` |
+| `clock` | A venue clock to share with other clients (`clock: totalis.clock`), so they agree on time |
 | `deployment()` | The cached [deployment](/hyperliquid/api-reference/deployment/get-deployment) |
+| `listMarkets(filters)` | Pages [List markets](/hyperliquid/api-reference/markets/list-markets), as `createTotalis`'s `listMarkets` does |
 
 ## Manage collateral
 
 | Function | Does |
 | --- | --- |
-| `await maker.controller()` | Builds `approveUsdc` and `deposit` for any funding wallet. The controller sends `withdraw`, `resetDiscount` and `setQuoteSigner(signerAddress)`. |
+| `await maker.controller()` | Builds `approveUsdc` and `deposit` for any funding wallet. The controller sends `withdraw`, `resetDiscount` and `setQuoteSigner(signerAddress)`. A new signer takes effect once mined, and the zero address stops all quoting. Don't send `requestWithdraw`, `executeWithdraw` or `cancelWithdraw`: they are for an earlier vault and revert on the current one. |
 | `await maker.buyer()` | Builds `approveUsdc` and `deposit` for any wallet funding the quote signer's own vault balance, and `withdraw` for the signer. `buyerTransactions(deployment, signerAddress)` builds the same calls without a maker key. |
 | `reduceCollateral({ signTransaction })` | Runs a [collateral reduction](/hyperliquid/guides/collateral#reduce-collateral) end to end |
 
@@ -211,9 +213,9 @@ The sending wallet broadcasts them and pays gas in HYPE.
 | Function | Does |
 | --- | --- |
 | `openMakerVaultTransaction(deployment, controllerAddress, signerAddress)` | Send from the controller to open a maker. Omit `signerAddress` to use the controller as the signer. |
-| `controllerTransactions(deployment, makerId, controllerAddress).setQuoteSigner(signerAddress)` | Send from the controller to [change or disable the signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer) on an existing maker. |
+| `controllerTransactions(deployment, makerId, controllerAddress).setQuoteSigner(signerAddress)` | Send from the controller to [change or disable the signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer) on an existing maker. Then restart `createMaker` with the new `signer`. Acceptances signed for the old signer fail with `QUOTE_SIGNER_CHANGED`. |
 | `makerReadiness(client)` | Reads and admits the account's maker (`GET` and `POST /v1/me/maker`), answering `NOT_INDEXED` until its open transaction is indexed |
-| `waitForMaker(client)` | Polls `makerReadiness` until the maker is ready |
+| `waitForMaker(client, { signal })` | Polls `makerReadiness` until the maker is indexed. It never gives up on its own: pass `signal` in case the open transaction never landed. |
 
 `makerReadiness` and `waitForMaker` take a client [signed in as the controller](/hyperliquid/sdk/wallets#sign-in-with-a-wallet).
 

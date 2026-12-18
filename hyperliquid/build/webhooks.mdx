@@ -19,7 +19,7 @@ sold back and settled, balance changes, and operation and withdrawal updates. De
 | --- | --- |
 | New URL | Email us. A new URL comes with a new secret; the old secret stops signing. |
 | Test delivery | Ask us for a `ping`. |
-| Stop | Email us. Undelivered events are dropped. |
+| Stop | Email us. Totalis deletes your queued events, delivered or not, and Replay no longer lists them. |
 
 The URL must be `https://` on a public address, with no credentials or fragment
 ([URL limit](/hyperliquid/limits-and-fees#partner-webhooks)). You get events Totalis records while your webhook is
@@ -43,7 +43,7 @@ Each event is one `POST` with a JSON body:
 | --- | --- |
 | `id` | Stable per event, and the same on every retry. Dedupe on it. |
 | `kind` | One of the kinds below |
-| `created_at` | When it happened: the block time for a fill or settlement, otherwise when Totalis recorded it. RFC 3339, UTC. |
+| `created_at` | When it happened: the block time for a fill or settlement, otherwise when Totalis recorded it. RFC 3339, UTC, and it can carry fractional seconds. |
 | `data` | Depends on `kind` |
 
 | `kind` | When | `data` |
@@ -118,7 +118,7 @@ do not recognise.
 | --- | --- |
 | `position_id`, `legs` | The position and its legs |
 | `owner` | The wallet it settled for |
-| `settlement_kind` | `WIN`, `LOSS`, `PARTIAL` or `EARLY_LOST` |
+| `settlement_kind` | `WIN`, `LOSS`, `PARTIAL` or `EARLY_LOST`. Treat any other value as new: store the event and read the position. |
 | `stake`, `payout` | As on a fill |
 | `settled_amount` | What the position settled for, gross |
 | `credited` | What settlement paid into the owner's vault balance at once |
@@ -206,7 +206,7 @@ const event = webhook.verify(rawBody, {
 | --- | --- |
 | Delivered | Any `2xx` within the [timeout](/hyperliquid/limits-and-fees#partner-webhooks) |
 | Failed | Any other status, a redirect, or no answer in time. Redirects are not followed. |
-| Retried | On the [retry schedule](/hyperliquid/limits-and-fees#partner-webhooks), then dropped |
+| Retried | On the [retry schedule](/hyperliquid/limits-and-fees#partner-webhooks). After the last attempt the event is `FAILED`: it is not posted again, and stays readable through [Replay](#replay). |
 | Duplicates | Possible. A repeat has the same `id`. |
 | Order | None. Events of one position or account can arrive out of order: order them by `created_at`, or by block and log. |
 

@@ -63,14 +63,16 @@ accept uses.
 ### `prepareEntryFunding({ stake, core, cash })`
 
 Readies the funding for `stake` without a quote, for `signEntry`'s `prepared`. It plans like `signEntry` and signs
-any bridge from `core`. When the wallet's [approval](#wallet-approval) left is short, it asks a permit first and
-waits until it lands.
+any bridge from `core`. When the wallet's [approval](#wallet-approval) left is short, it asks for a permit and waits
+until it lands. When both a bridge and a permit are needed, it asks for the bridge signature first: declining it
+skips the permit prompt.
 
 ### `signEntry({ quote, core, cash })`
 
 Without `prepared`, asks the wallet for every signature the entry needs at once: `TakerAccept`, and any bridge.
 It plans the funding from `cash` (a `spendableCash()` read), or without it from current balances: free vault
-cash first, then the wallet, then a bridge of `core` to the wallet. 0.05 USDC (`bridgeGasBuffer`) stays behind.
+cash first, then the wallet, then a bridge of `core` to the wallet. `bridgeGasBuffer` stays behind on HyperCore
+([Limits](/hyperliquid/limits-and-fees)).
 
 | Input or case | Behavior |
 | --- | --- |
@@ -91,9 +93,9 @@ display.
 Sends either kind of record under its acceptance ID, and checks the answer echoes the record's IDs. It reads
 nothing after the answer.
 
-An entry's bridge is sent only once the accept answers `ACCEPTED`, and only within `fundWindowMs` (4 seconds) of
-sending the accept. The venue waits at least 6 seconds from the accept's arrival for wallet USDC, so a bridge sent
-in that window keeps time to land. Any other answer discards it.
+An entry's bridge is sent only once the accept answers `ACCEPTED`, and only within `fundWindowMs` of sending the
+accept. The venue waits longer than that for wallet USDC ([Limits](/hyperliquid/limits-and-fees#limits)), so a
+bridge sent in the window keeps time to land. Any other answer discards it.
 
 ### `recoverAcceptance(signed, { wait, onRecord })`
 
@@ -126,7 +128,7 @@ const { operation_id } = await totalis.sendDeposit(signed);
 await totalis.waitForOperation(operation_id); // COMMITTED when the cash is in the vault
 ```
 
-- `signDeposit` signs a USDC authorization to the vault, valid for 10 minutes.
+- `signDeposit` signs a USDC authorization to the vault, valid for the window on [Limits](/hyperliquid/limits-and-fees).
 - `sendDeposit` sends it under `depositId` and answers with the operation. Resending the same record sends the same
   bytes under the same key, so it never deposits twice.
 - Both work with an API key or a wallet session. The venue takes the account from the credential.
@@ -147,6 +149,23 @@ await totalis.waitForWithdrawal(withdrawalId);
 - `signWithdrawal` signs the `Exit` for any part of the amount the wallet is short of, and the USDC payout.
 - `sendWithdrawal` sends them under `idempotencyKey` and follows the withdrawal.
 - `onStarted` gets the withdrawal ID once the venue admits it.
+- A refused send can still pay. Check `normalizeError(error).mayStillRun` and call `resend()`, never a new
+  withdrawal ([Errors](#errors)). A new withdrawal can be refused `ACTION_IN_FLIGHT` while a Combo waits for its
+  maker: try again once it ends.
+- A custom `fetch` or proxy must keep the `X-Totalis-Payout-Nonce` response header. Without it the SDK cannot check
+  a refused payout and leaves the withdrawal pending.
+
+### Withdraw from all of Cash
+
+For an app that withdraws from the vault, the wallet and HyperCore in one press, the SDK keeps a saved request
+(`WithdrawalIntent`) and runs it to the end across reloads. Hold the account's funding lock around each call.
+
+| Function | Does |
+| --- | --- |
+| `planWithdrawal({ destination, network, amount? })` | What can reach `destination` now, net of fees, from fresh reads. Show its terms to the user. |
+| `withdrawFromCash({ terms, intentId, ... })` | Saves the request, reads it back, then runs it as far as it can go now. Never signs a confirmed term again. |
+| `continueWithdrawal(intent, options)` | Takes a saved request on from where it stands, signing nothing already signed |
+| `cancelWithdrawal(intent, { record })` | Closes a saved request. Refused (`pending`) while its payment may still land. |
 
 ## Exit to HyperCore
 
@@ -175,7 +194,7 @@ await totalis.waitForCoreExit(exit.exit_id);
 - `signReturnToCore` signs a deposit of the wallet's available USDC, and one exit of that plus the free vault cash.
 - `sendReturnToCore` sends the deposit, waits for it to commit, then sends the exit.
 - After a restart, call `sendReturnToCore` with the stored record again. Each leg is resent with the same bytes.
-- Both legs expire after about 10 minutes. Past that, sign a new return.
+- Both legs expire after the authorization window on [Limits](/hyperliquid/limits-and-fees). Past that, sign a new return.
 
 ## Wallet approval
 
@@ -186,7 +205,7 @@ until it lands, then fund the entry. `signEntry` without `prepared` asks none.
 
 | Option | Does |
 | --- | --- |
-| `approvalValue` | The approval a permit sets. Default: 10,000 USDC (`defaultWalletApproval`), or the shortfall when larger. `null` never asks a permit and throws `INSUFFICIENT_APPROVAL` instead. |
+| `approvalValue` | The approval a permit sets. Default: `defaultWalletApproval` (10,000 USDC), or the shortfall when larger. `null` never asks a permit and throws `INSUFFICIENT_APPROVAL` instead. |
 | `onApproval` | Awaited with the signed permit before it is sent. Persist it to recover. |
 | `approval` | An approval you just read, or a permit that just landed, used instead of reading it again |
 
@@ -208,7 +227,7 @@ await totalis.recoverWalletApproval(await load()); // resends the same body, the
 | Function | Does |
 | --- | --- |
 | `readWalletApproval()` | The wallet's approval to WalletAccept (`approved`) and its permit `nonce`, read at one block. Each is `null` when unread, never 0. |
-| `signWalletApproval({ value, approval })` | Signs a USDC permit setting the approval to `value`, at the nonce of `approval` (read now when left out). It can be sent for 30 minutes. |
+| `signWalletApproval({ value, approval })` | Signs a USDC permit setting the approval to `value`, at the nonce of `approval` (read now when left out). It can be sent until its deadline ([Limits](/hyperliquid/limits-and-fees)). |
 | `sendWalletApproval(signed)` | Sends a signed permit under its request ID and answers with the request as it stands |
 | `recoverWalletApproval(signed, { wait })` | Resends a stored permit, signing nothing, and follows it until it lands unless `wait: false` |
 | `approveWallet({ value, onSigned })` | All three in one call. Resolves once the permit landed. |
@@ -240,13 +259,17 @@ describes.
 - Before each resend it waits the longer of that backoff and the response's `Retry-After` plus up to a second at
   random. It never resends before `Retry-After`.
 - After a network failure, which has no `Retry-After`, it waits the backoff alone.
-- `retry: { attempts }` changes the number of sends. `retry: false` turns retries off.
+- `retry` takes `attempts` (sends, default 5), `baseDelayMs`, `maxDelayMs`, `maxRetryAfterMs` and `sleep`.
+  `retry: false` turns retries off.
+- A `Retry-After` longer than `maxRetryAfterMs` (default 30 seconds) is not waited out. The error returns with
+  `retryAfterMs`.
 
 ## Errors
 
 `unwrap` and every flow throw `ApiError` for a venue error, with `code`, `retry`, `status`, `requestId`,
-`fieldViolations` and `retryAfterMs`, plus `resend` on a flow command answered `BACKOFF`. Its `retry` says what to
-do next:
+`fieldViolations` and `retryAfterMs`. A flow attaches `resend` when the command may still run: answered `BACKOFF`
+after its resends, a resend refused after an earlier answer was lost, or a refused withdrawal that may still pay.
+Its `retry` says what to do next:
 
 | `retry` | Do |
 | --- | --- |
@@ -254,17 +277,18 @@ do next:
 | `REFRESH` | Re-read state, then decide on a new command with a new key |
 | `NEVER` | Stop. `SECRET_UNAVAILABLE` means revoke the key and create another. |
 
-`NetworkError` means the outcome is unknown: the command may have reached the venue. When it carries `resend`,
-call it, never a new command, so it cannot run twice.
+`NetworkError` means the outcome is unknown: the command may have reached the venue. Ask `normalizeError`
+rather than reading `retry` alone. When `mayStillRun` is true, call `resend`, never a new command, so it cannot run
+twice. A withdrawal refused with `REFRESH` or `NEVER` can still carry `resend`.
 
 ```ts
-import { ApiError, NetworkError } from "@totalis/hip4-client";
+import { normalizeError } from "@totalis/hip4-client";
 
 try {
   await totalis.withdraw({ destination, amount: 15_000_000n });
 } catch (error) {
-  const resendable = error instanceof NetworkError || (error instanceof ApiError && error.retry === "BACKOFF");
-  if (resendable && error.resend) await error.resend(); // same bytes, same key
+  const failure = normalizeError(error);
+  if (failure.mayStillRun && failure.resend) await failure.resend(); // same bytes, same key
   else throw error;
 }
 ```
@@ -274,7 +298,20 @@ Every code is on [Errors](/hyperliquid/errors).
 ### `normalizeError(error)`
 
 Turns any SDK failure into one shape for your UI: `{ code, message, retryable, retry, requestId, status,
-mayStillRun, resend, cause }`. `mayStillRun` is true when the command may have reached the venue.
+mayStillRun, resend, cause }`. `mayStillRun` is true when the command may have reached the venue and may still run.
+
+`code` is the venue's code, an `EntryError` or `WalletApprovalError` code, or one of:
+
+| `code` | From |
+| --- | --- |
+| `NETWORK` | `NetworkError`: the response was lost |
+| `TIMEOUT`, `ABORTED` | The request timed out or was aborted in flight. It may still run. |
+| `STREAM_CLOSED` | `StreamClosedError`, with the close reason in `message` |
+| `BALANCE_UNKNOWN` | `BalanceUnknownError` |
+| `EXIT_UNAVAILABLE` | `ExitUnavailableError` |
+| `RECORD_ELSEWHERE` | `RecordScopeError` |
+| `VENUE_TIME_UNAVAILABLE` | `VenueTimeUnavailableError` |
+| `UNKNOWN` | Anything else |
 
 ### Flow errors
 
@@ -285,3 +322,5 @@ mayStillRun, resend, cause }`. `mayStillRun` is true when the command may have r
 | `ExitUnavailableError` | `exitToCore` or `returnToCore` runs on a deployment with no exits to HyperCore |
 | `WalletApprovalError` | A permit changed nothing, or the approval an entry draws is short or unread ([Wallet approval](#wallet-approval)) |
 | `StreamClosedError` | A stream closes with `retry` `NEVER` |
+| `RecordScopeError` | A saved record belongs to another account (`scope` `ACCOUNT`) or another deployment (`DEPLOYMENT`). Nothing was sent. Keep the record for the account or deployment it names. |
+| `VenueTimeUnavailableError` | Signing needs the venue's time and `GET /v1/time` could not be read |

@@ -8,10 +8,12 @@ Use these builders, from `.../typed-data`, to sign with your own stack or to che
 sign. The SDK flows build and sign them for you.
 
 Each EIP-712 builder takes the [deployment](/hyperliquid/api-reference/deployment/get-deployment) and returns
-typed data. Two rows differ:
+typed data. Its domain uses the deployment's `eip712_name` and `eip712_version`, so pass the deployment intact and
+build again after a vault switch. Two rows differ:
 
 - The key approval is a Sign-In with Ethereum text message, not typed data.
-- Hyperliquid's `SendAsset` is built from the root exports `bridgeAction` and `hyperliquidNetwork`.
+- Hyperliquid's `SendAsset` is built from the root exports `bridgeAction` and `hyperliquidNetwork`. Pass a `nonce`
+  from venue time: without one, `bridgeAction` takes the device clock.
 
 | Builder | Message |
 | --- | --- |
@@ -32,8 +34,14 @@ typed data. Two rows differ:
 | Helper | Gives |
 | --- | --- |
 | `hashTypedData` | The digest. A quote's digest of its `signing` terms is its `quote_id`. |
+| `hashDomain`, `structHash`, `legsHash` | The parts of a digest, to compare with your own implementation |
+| `totalisTypes`, `signedBy` | The EIP-712 types of every Totalis message, and who may sign each |
+| `typedDataSigner` | Recovers the address that signed typed data |
 | `canonicalSignature` | A signature in the form the API accepts |
 | `depositNonce`, `payoutNonce` | The [USDC nonces](/hyperliquid/authentication#usdc-nonces) |
+
+For [singles on the order book](/hyperliquid/sdk/trading#singles-on-the-order-book), the root entry exports
+Hyperliquid's L1 signing: `signL1Action`, `l1TypedData`, `approveAgentTypedData` and `approveBuilderFeeTypedData`.
 
 What each message means, and when a flow asks for it, is on
 [Signatures and quote life](/hyperliquid/build/partner-frontend#signatures-and-quote-life).

@@ -34,11 +34,28 @@ on the HTTP pages that carry a `stream` field. It returns the earliest `cursor` 
 Keep `publication_freshness` enabled with `load`.
 
 - `status` is `live` only while it is caught up.
-- `serverNow()` is the venue clock.
+- `stream.clock` is the venue clock: `now()` and `latest()` bound its time, and are `null` while unknown. Decide with
+  it. `serverNow()` is for display: it falls back to the device clock.
+- `stream.cursor` is the last applied cursor. Persist it to resume a standalone stream later with `cursor`.
+- `stream.next(predicate, signal?)` resolves with the next event that matches.
 - On `CURSOR_RESET`, a standalone stream without `load` emits `reset`, changes its status to
   `closed` and emits `error` with a `StreamClosedError`. Reload your state and start a new stream.
 - In a browser it authenticates with the `auth.<token>` subprotocol and the page's origin. In Node and React
   Native it sends the bearer header ([Connection](/hyperliquid/api-reference/websocket/connection)).
+
+| Listener | Gets |
+| --- | --- |
+| `event` | Each new event, in order and deduplicated, with its frame |
+| `snapshot` | The state `load` read, before the stream subscribes |
+| `capital` | A maker's capital on subscribe, on each change and at least every few seconds, when the subscription sets `capital` |
+| `reset` | Local state built from earlier events is void. Replace it from the next `snapshot`. |
+| `status` | Each status change |
+| `time` | A new measurement of the venue's time |
+| `frame` | Every parsed frame, including checkpoints, market refreshes and read invalidations |
+| `error` | A failure. The stream reconnects unless it is a `StreamClosedError`. |
+
+`TotalisStream` also takes `reconnect` (`baseDelayMs`, `maxDelayMs`), `silenceTimeoutMs`, `connectTimeoutMs` and
+`webSocket`, your own WebSocket factory.
 
 What each event means is on [Real time](/hyperliquid/guides/realtime).
 
@@ -65,16 +82,18 @@ for await (const position of items(
 | --- | --- |
 | `totalis.spendableCash()`, `spendableCash(balance)` | `{ vault, wallet, total }`, the cash the SDK plans with, net of reserved cash. Each is `null` while unknown, never 0. |
 | `netPayout(quote)` | What a full win pays the user after the profit fee |
-| `netCashout(bid, position)` | What a cash-out bid pays the owner after the profit fee, from the bid and the `position` of `GET /v1/me/positions/{position_id}`, for its `net_stake` and `fee_bps`. `null` while `net_stake` is unknown. ([Cash out](/hyperliquid/guides/trading#cash-out)) |
+| `netCashout(bid, position)` | What a cash-out bid pays the owner after the profit fee, from the bid and the `position` of `GET /v1/me/positions/{position_id}`, for its `net_stake` and `fee_bps`. All of a transfer's `price`. `null` for a sell-back while `net_stake` is unknown. ([Cash out](/hyperliquid/guides/trading#cash-out)) |
 
-For example, a 3 USDC stake quoted at 9.18 USDC, with a 20 bps entry fee and a 100 bps profit fee, has a
-`netPayout` of 9.118140 USDC.
+The fees these helpers apply come from the quote and the deployment. The current fees are on
+[Limits and fees](/hyperliquid/limits-and-fees).
 
 ## UI adapter
 
 `createUiAdapter(totalis, { onInvalidate, onCatalogStale })` gives a frontend, in any framework:
 
 - live quotes, with the best one picked, from `watchQuotes(rfqId, ({ quotes, best }) => ...)`
-- the venue clock, as `serverNow`
+- the venue's time for display, as `serverNow`
 - account invalidations, to refresh a query cache
-- a catalog refresh, only when `catalog_generation` moves
+- a catalog refresh, only when `catalog_generation` moves. Call `catalogLoaded(generation)` after each catalog load,
+  or the first refresh after connecting fires `onCatalogStale`.
+- `close()`, which detaches its listeners and leaves the stream open
