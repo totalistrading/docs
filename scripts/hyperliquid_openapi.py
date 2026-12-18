@@ -92,6 +92,9 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ("GET /v1/me/rfqs", "List my RFQs", "Account"),
             ("GET /v1/me/quotes", "List my quotes", "Account"),
             ("GET /v1/me/acceptances", "List my acceptances", "Account"),
+            ("POST /v1/me/vault-agents", "Grant vault agent", "Vault agents"),
+            ("GET /v1/me/vault-agents", "List vault agents", "Vault agents"),
+            ("POST /v1/me/vault-requests/{request_id}/abandon", "Resolve vault request", "Vault agents"),
             ("POST /v1/me/withdrawals", "Create withdrawal", "Withdrawals"),
             ("POST /v1/me/run-off-claims", "Create run-off claim", "Withdrawals"),
             ("GET /v1/me/withdrawals/{withdrawal_id}", "Get withdrawal", "Withdrawals"),
@@ -162,8 +165,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ],
     ),
     "Deployment": (
-        "The contract deployment every signature is made against.",
-        [("GET /v1/deployment", "Get deployment", "Deployment")],
+        "The contract deployment every signature is made against, and the venue clock signed times are judged by.",
+        [("GET /v1/deployment", "Get deployment", "Deployment"), ("GET /v1/time", "Get time", "Deployment")],
     ),
     "WebSocket": (
         "The authenticated WebSocket for account and maker updates.",
