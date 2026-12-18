@@ -176,7 +176,7 @@ The budget is 1,200 units a minute per account, and 12,000 for a maker. Every si
 
 ### Per route
 
-Each route also has its own limit per minute. A limit marked shared is one count across the routes in its row, and across any other row it names.
+Each route also has its own limit per minute. A request must fit both its route's limit and the [account budget](#account-budget), so a busy maker reaches its budget before the largest route limits. A limit marked shared is one count across the routes in its row, and across any other row it names.
 
 | Route | Per minute | Counted per |
 | --- | --- | --- |
@@ -206,6 +206,8 @@ Each route also has its own limit per minute. A limit marked shared is one count
 | [Create wallet approval](/hyperliquid/api-reference/deposits/create-wallet-approval) | 12 | Account |
 | [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) | 6, and 5 an hour ([Deposits and exits](#deposits-and-exits)) | Account |
 | [Create withdrawal](/hyperliquid/api-reference/withdrawals/create-withdrawal), [Create HyperCore exit](/hyperliquid/api-reference/core-exits/create-hypercore-exit), [Abandon HyperCore exit](/hyperliquid/api-reference/core-exits/abandon-hypercore-exit), [Create run-off claim](/hyperliquid/api-reference/withdrawals/create-run-off-claim) | 40, shared | Account |
+| Grant or revoke a [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) (`POST /v1/me/vault-agents`) | 6 | Account |
+| List vault agents (`GET /v1/me/vault-agents`) | 240 | Account |
 | **API keys** | | |
 | [List API keys](/hyperliquid/api-reference/api-keys/list-api-keys), [List API key scopes](/hyperliquid/api-reference/api-keys/list-api-key-scopes), and their maker versions | 1,200 each | Account |
 | [Create API key](/hyperliquid/api-reference/api-keys/create-api-key), key rotations and key challenges, account and maker | 20, shared | Account |
@@ -214,8 +216,6 @@ Each route also has its own limit per minute. A limit marked shared is one count
 | [Admit wallet](/hyperliquid/api-reference/partners/admit-wallet) | 6,000 | Partner |
 | [Get partner report](/hyperliquid/api-reference/partners/get-partner-report), [List partner fills](/hyperliquid/api-reference/partners/list-partner-fills), [List webhook events](/hyperliquid/api-reference/partners/list-webhook-events) | 120 each | Partner |
 | [Get user account value](/hyperliquid/api-reference/partners/get-user-account-value) | 1,200 | Partner |
-| Grant or revoke a [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) (`POST /v1/me/vault-agents`) | 6 | Account |
-| List vault agents (`GET /v1/me/vault-agents`) | 240 | Account |
 | [End wallet session](/hyperliquid/api-reference/wallet-sessions/end-wallet-session) | 120 | IP address |
 | **Deployment** | | |
 | [Get deployment](/hyperliquid/api-reference/deployment/get-deployment), Get venue time (`GET /v1/time`) | 480 each | Account when signed in, else IP address |
@@ -234,7 +234,7 @@ the edge answers `429` without the JSON error body. Many clients behind one IP a
 | --- | --- |
 | [Create wallet challenge](/hyperliquid/api-reference/wallet-sessions/create-wallet-challenge), [Create wallet session](/hyperliquid/api-reference/wallet-sessions/create-wallet-session) | 5 per 10 seconds per IP address, shared. Over it, the edge answers `429` for 10 seconds, without the JSON error body. |
 | Market reads (Markets in the API reference) | The edge limit only |
-| [Open stream](/hyperliquid/api-reference/streams/open-stream) streams open at once | 16 per session: a 17th replaces the oldest. 4 per API key: a fifth returns `429`. Sessions and keys count apart ([WebSocket](/hyperliquid/api-reference/websocket/connection)). |
+| [Open stream](/hyperliquid/api-reference/streams/open-stream) streams open at once | Per session and per API key: [WebSocket and keys](#websocket-and-keys) |
 | [Market stream](/hyperliquid/api-reference/websocket/market-data) connections | 64 at once per IP address on each server, and one ceiling shared by every client. At either, the upgrade returns `429 CONNECTION_LIMIT` with `Retry-After`. A browser can't read a failed upgrade's headers, so reconnect with exponential backoff. |
 
 ### Requests running at once
