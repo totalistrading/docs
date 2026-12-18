@@ -86,7 +86,8 @@ nothing traded ([Why an entry did not trade](#why-an-entry-did-not-trade)).
 When it gives up without a fill, `openPosition` cancels the RFQ. If the last accept was refused because its
 quote was no longer valid, it throws that `ApiError`: `QUOTE_REPLACED` (the maker replaced it) or
 `QUOTE_EXPIRED` (it lapsed before the accept arrived). Any other refusal is thrown at once, without trying another
-quote. The common one is `409 INSUFFICIENT_CASH`: free vault cash does not cover the stake and the entry draws no
+quote. `503 EXECUTION_BACKLOG_FULL` means nothing was created: wait `Retry-After`, then call `openPosition` again
+for a fresh quote. The common one is `409 INSUFFICIENT_CASH`: free vault cash does not cover the stake and the entry draws no
 wallet, or another transfer took the vault cash first. Nothing was sent to the maker. Refresh balances, then
 deposit, approve the wallet, or stake less. Who decides each status, and what to do next:
 [Errors](/hyperliquid/errors#acceptance-outcomes).
@@ -390,7 +391,7 @@ To take a quote yourself, see
 ## Singles on the order book
 
 A single can also trade on HyperCore's own order book. The SDK signs the order and sends it straight to
-Hyperliquid: Totalis never sees it. Every order carries the Totalis builder fee
+Hyperliquid: Totalis never sees it. Every `placeSingle` order carries the Totalis builder fee
 ([Limits and fees](/hyperliquid/limits-and-fees)), so the account approves that fee once first.
 
 ```ts
@@ -416,8 +417,8 @@ const { signed, answer } = await placeSingle(agent, network, {
 });
 const cloid = signed.action.orders[0].c; // keep it to find the order if the answer is lost
 
-if (answer.kind === "unknown") console.log(await readSingleOrder(network, wallet.address, cloid));
-await cancelSingles(agent, network, [{ outcomeId: "1209", side: "YES", cloid }]);
+const status = answer.kind === "unknown" ? await readSingleOrder(network, wallet.address, cloid) : null;
+if (answer.kind === "resting" || status?.status === "open") await cancelSingles(agent, network, [{ outcomeId: "1209", side: "YES", cloid }]);
 ```
 
 | Function | Does |
