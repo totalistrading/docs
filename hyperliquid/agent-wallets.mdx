@@ -1,0 +1,213 @@
+---
+title: 'Agent wallets (API wallets)'
+sidebarTitle: 'Agent wallets'
+icon: 'user-robot'
+description: 'Let a bot sign trades with its own key while your main wallet stays offline. The Totalis equivalent of Hyperliquid API wallets, for takers and for market makers.'
+---
+
+An **agent wallet** is a key your main wallet authorizes to sign trades for it. Your bot holds the agent key.
+Your main wallet, the one that can withdraw, stays offline. Hyperliquid calls the same idea an **API wallet**
+or agent wallet.
+
+Totalis has one agent wallet for each place a trade is signed:
+
+| Your bot needs to | Agent wallet | Authorized by | How |
+| --- | --- | --- | --- |
+| Take Combo and single quotes by RFQ, and cash out | [Vault agent](#vault-agent-for-trading) | Your account's wallet | One signed `AgentGrant`, relayed by Totalis. No gas. |
+| Quote RFQs and confirm fills as a market maker | [Quote signer](#quote-signer-for-market-makers) | Your maker's controller | `setQuoteSigner` on the vault, sent by the controller with its own HYPE |
+| Trade singles on the HyperCore order book | [Hyperliquid agent](#hyperliquid-agent-for-the-order-book) | Your account's wallet | Hyperliquid's own `approveAgent` |
+
+None of them can withdraw:
+
+| | Vault agent | Quote signer | Hyperliquid agent |
+| --- | --- | --- | --- |
+| Signs | Entry accepts (`TakerAccept`), cash-outs (`SellBack`, `CashoutTransfer` as seller), and `Exit`s back to the account | Entry quotes (`Quote`), sell-backs (`SellBack`), transfer purchases (`CashoutTransfer` as buyer) | HyperCore orders and cancels |
+| Can move cash to | Only the account's own wallet or its HyperCore spot balance | Nowhere | Nowhere |
+| Cannot | Withdraw elsewhere, sign USDC authorizations, grant agents, issue API keys, confirm maker fills | Withdraw maker collateral, replace itself, issue API keys | Withdraw, transfer, approve a builder fee |
+| Expires | At `valid_until`, at most 180 days ahead ([Limits](/hyperliquid/limits-and-fees#vault-agents)) | Never. The controller replaces or disables it. | As Hyperliquid sets |
+| How many | Any number, one grant each | One per maker | Hyperliquid's limit on named agents |
+
+<Warning>
+An agent wallet can still lose money through trades. A vault agent can spend the account's vault cash on
+positions and sell its positions at any price. A quote signer can lose all free maker collateral through bad
+fills. Give each bot its own agent key, keep only the balance it needs, and revoke the key when you stop the bot or
+the key may have leaked.
+</Warning>
+
+## API keys are not agent wallets
+
+A bot holds two secrets:
+
+| Secret | Does | Issued by |
+| --- | --- | --- |
+| API key (`ttk_`) | Authenticates requests: who is calling and which routes it may use | [Authentication](/hyperliquid/authentication#create-rotate-revoke) |
+| Agent key | Signs the EIP-712 messages that move positions and cash | This page |
+
+An API key cannot sign a trade. An agent key cannot call the API. Revoking one leaves the other working, so revoke
+both when you retire a bot.
+
+## Vault agent, for trading
+
+A vault agent signs your account's accepts and cash-outs on the Totalis vault, so a bot trades with no wallet
+prompt and without your wallet key.
+
+<Steps>
+  <Step title="Make the agent key on the bot's machine">
+    ```ts
+    import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+    const agentKey = generatePrivateKey(); // store it as the bot's secret
+    console.log(privateKeyToAccount(agentKey).address); // only this address leaves the machine
+    ```
+
+    Use a fresh key. A key that was ever revoked can never be granted again.
+  </Step>
+  <Step title="Sign in with the account's wallet">
+    Granting takes a session, not an API key. Sign in once, wherever the wallet key is:
+
+    | Your account | Sign in with |
+    | --- | --- |
+    | Signs in with its own wallet (MetaMask, Rabby, a server key) | That wallet |
+    | Created in the Totalis app with Google, email or X | The app's embedded wallet. [Export its key](/hyperliquid/authentication#wallet-key) to the machine you sign in from. |
+    | A user on a partner's site | The partner's [wallet sign-in](/hyperliquid/build/partner-frontend#sessions) |
+
+    ```ts
+    import { signInWithWallet } from "@totalis/hip4-client/wallet-session";
+    import { privateKeyToAccount } from "viem/accounts";
+
+    const wallet = privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`);
+    const session = await signInWithWallet({
+      environment: "production",
+      signer: wallet,
+      origin: "https://app.totalis.trade", // a partner uses its registered origin
+    });
+    ```
+  </Step>
+  <Step title="Grant the agent">
+    ```ts
+    import { createTotalis } from "@totalis/hip4-client";
+
+    const owner = createTotalis({
+      environment: "production",
+      accessToken: session.access_token,
+      headers: { Origin: "https://app.totalis.trade" }, // the origin you signed in with
+      signer: wallet,
+    });
+    const { operation_id } = await owner.grantVaultAgent({
+      agent: "0xAgentAddress...",
+      validUntil: Math.floor(Date.now() / 1000) + 90 * 86_400, // unix seconds
+    });
+    const granted = await owner.waitForOperation(operation_id);
+    if (granted.status !== "COMMITTED") throw new Error(`grant ${granted.status}`);
+    ```
+
+    The wallet signs an `AgentGrant`, and Totalis relays it to the vault and pays the gas. The agent signs
+    nothing until the operation is `COMMITTED`. Over the API, this is `POST /v1/me/vault-agents` with the signed
+    grant and an `Idempotency-Key`.
+
+    While you still hold the wallet, also [set its approval for entries](/hyperliquid/sdk/trading#wallet-approval)
+    if the bot will stake more than the account's vault cash. The agent cannot sign a USDC permit.
+  </Step>
+  <Step title="Run the bot with the agent">
+    The bot holds the API key and the agent key, not the wallet key:
+
+    ```ts
+    import { createTotalis } from "@totalis/hip4-client";
+    import { privateKeyToAccount } from "viem/accounts";
+
+    const account = "0xYourWallet..."; // `wallet` in GET /v1/me
+    const coldWallet = {
+      address: async () => account,
+      signTypedData: async () => { throw new Error("the wallet is offline"); },
+      signMessage: async () => { throw new Error("the wallet is offline"); },
+    };
+
+    const totalis = createTotalis({
+      environment: "production",
+      accessToken: process.env.TOTALIS_API_KEY!, // TAKER preset plus rfq:read
+      signer: coldWallet,                        // names the account
+      agent: privateKeyToAccount(process.env.TOTALIS_AGENT_KEY as `0x${string}`),
+    });
+
+    await totalis.openPosition({ legs, stake: 5_000_000n }); // the agent signs TakerAccept
+    await totalis.cashOut({ positionId });                   // the agent signs SellBack or CashoutTransfer
+    ```
+
+    `signer` names the account and signs whatever the agent cannot. With the wallet offline, a flow that needs one
+    of those messages throws instead of trading: a permit when the approval left is short, a bridge from
+    HyperCore, a deposit, or a withdrawal beyond the vault.
+  </Step>
+</Steps>
+
+### Manage vault agents
+
+| Task | SDK | API (session only) |
+| --- | --- | --- |
+| List live agents | `for await (const row of owner.vaultAgents()) ...` | `GET /v1/me/vault-agents` |
+| Extend an agent | `grantVaultAgent` again with a later `validUntil`. The new grant replaces the old one. | `POST /v1/me/vault-agents` |
+| Revoke | `revokeVaultAgent({ agent })`, then `waitForOperation` | `POST /v1/me/vault-agents` with `valid_until` `"0"` |
+| Recover a grant whose response was lost | Pass `onRecord` to `grantVaultAgent`, then `recoverVaultAgent(record)` | Read `GET /v1/me/vault-agents` before granting again |
+
+- The agent keeps signing until the revoke's operation is `COMMITTED`.
+- Each grant's `nonce` must be higher than that agent's last one. The SDK uses the current time.
+- An accept, cash-out or `Exit` signed by an agent whose grant ends before the message's expiry is
+  `422 WRONG_AUTHORITY`. Nothing trades.
+- A maker's controller cannot grant vault agents (`403`). Makers use a [quote signer](#quote-signer-for-market-makers).
+- The app lists every agent under **Keys that trade for you**, where you can revoke any of them.
+
+## Quote signer, for market makers
+
+The quote signer signs your maker's quotes and confirms fills. The **controller**, the wallet that opened the
+maker, keeps everything else: approving API keys, setting the signer and withdrawing collateral.
+
+<Steps>
+  <Step title="Make the signer key on the bot server">
+    Only its address goes to the controller.
+  </Step>
+  <Step title="The controller sets it">
+    ```ts
+    import { controllerTransactions, openMakerVaultTransaction } from "@totalis/hip4-client/maker";
+
+    const call = makerId === undefined
+      ? openMakerVaultTransaction(deployment, controller, signerAddress) // a new maker
+      : controllerTransactions(deployment, makerId, controller).setQuoteSigner(signerAddress);
+    ```
+
+    The controller sends `call` on HyperEVM and pays its own gas in HYPE. Makers are never sponsored. The
+    change takes effect once the transaction is mined.
+  </Step>
+  <Step title="Run the bot with the signer">
+    Check `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital), then pass the
+    signer's account as `signer` to [`createMaker`](/hyperliquid/sdk/making), with the maker's quoting API key.
+  </Step>
+</Steps>
+
+| To | The controller |
+| --- | --- |
+| Rotate the signer | Calls `setQuoteSigner` with a fresh address, then you restart the bot with the new key. Accepts already signed for the old signer fail with `QUOTE_SIGNER_CHANGED`. |
+| Stop all quoting at once | Calls `setQuoteSigner` with the zero address. Every accept reverts until a signer is set again. |
+| Retire a bot | Rotates the signer and [revokes the bot's API key](/hyperliquid/guides/market-making#manage-keys). Each leaves the other in place. |
+
+<Warning>
+Never set a retired signer again. Its unexpired, unused signatures would become valid again.
+</Warning>
+
+The full maker setup, in a browser or headless, is in [Market making](/hyperliquid/guides/market-making#use-a-separate-quote-signer).
+
+## Hyperliquid agent, for the order book
+
+A single can also trade on the HyperCore order book, signed and sent straight to Hyperliquid. There, Hyperliquid's
+own API wallet applies: the account's wallet approves an agent once, and the agent places and cancels orders.
+
+```ts
+import { approveHyperliquidAgent, hyperliquidNetwork } from "@totalis/hip4-client";
+
+const network = hyperliquidNetwork(999); // HyperCore mainnet
+await approveHyperliquidAgent(wallet, network, agentAddress, "my-bot"); // signed by the account's own wallet
+```
+
+The account's own wallet must also approve the Totalis builder fee once (`approveTotalisBuilder`). Hyperliquid
+refuses that approval from an agent. Hyperliquid's own rules apply to this agent: see
+[Nonces and API wallets](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/nonces-and-api-wallets).
+
+A Hyperliquid agent cannot sign Totalis vault messages, and a vault agent cannot sign HyperCore orders.

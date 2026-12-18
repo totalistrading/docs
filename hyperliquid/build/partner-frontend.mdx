@@ -288,7 +288,7 @@ one minimum and one hourly count ([Limits](/hyperliquid/limits-and-fees#wallet-s
 To run a **market-making bot** for your users, [set a separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer)
 on each user's maker. A vault agent cannot confirm maker fills.
 
-A vault agent is a key the account's wallet approves once. Until the grant ends, the agent signs the account's
+A vault agent is the user's [agent wallet](/hyperliquid/agent-wallets): a key the account's wallet approves once. Until the grant ends, the agent signs the account's
 entry accepts, cash-outs and moves of vault cash back to the account, so those need no wallet prompt. It works for
 the Totalis vault the way a Hyperliquid agent wallet works for HyperCore orders. The wallet still signs everything
 that moves USDC out of the wallet, out of HyperCore or to another address. The exact messages are in
@@ -319,7 +319,7 @@ that moves USDC out of the wallet, out of HyperCore or to another address. The e
     The wallet signs an `AgentGrant`, and Totalis relays it to the vault and pays the gas
     ([Domain](/hyperliquid/authentication#domain), [Types](/hyperliquid/authentication#types)). The agent signs
     nothing until the operation is `COMMITTED`. A grant that ends any other way granted nothing. An API key cannot
-    grant, revoke or list agents: all three need the wallet session.
+    grant, revoke or list agents (`403`): all three need a session.
   </Step>
   <Step title="The agent signs">
     ```ts
@@ -342,10 +342,10 @@ that moves USDC out of the wallet, out of HyperCore or to another address. The e
 
 | Item | Rule |
 | --- | --- |
-| Lifetime | `validUntil` in unix seconds, at most the [grant limit](/hyperliquid/limits-and-fees#vault-agents) ahead. Grant again before it ends; the new grant replaces the old one. |
+| Lifetime | `validUntil` in unix seconds, at most the [grant limit](/hyperliquid/limits-and-fees#vault-agents) ahead. Grant again before it ends; the new grant replaces the old one. A key once revoked can never be granted again: make a new one. |
 | Nonce | Higher than that agent's last grant or revoke ([Limits](/hyperliquid/limits-and-fees#vault-agents)). The SDK uses the current time. |
-| Revoke | `revokeVaultAgent({ agent })` from a wallet session, then `waitForOperation`. The agent keeps signing until that operation is `COMMITTED`; check its `status`. |
-| List | `vaultAgents()` from a wallet session returns the account's live agents with `valid_until` and `nonce`. |
+| Revoke | `revokeVaultAgent({ agent })` from a session, then `waitForOperation`. The agent keeps signing until that operation is `COMMITTED`; check its `status`. |
+| List | `vaultAgents()` from a session returns the account's live agents with `valid_until` and `nonce`. |
 | Several agents | Each device or server can hold its own agent with its own grant. |
 | Signature | An agent signs as a plain key (ECDSA), not a contract wallet. |
 | Refused | An accept, cash-out or `Exit` signed by an agent without a live grant that outlasts the message's expiry is `422 WRONG_AUTHORITY`. Nothing trades. Grant again, or sign with the wallet. |
