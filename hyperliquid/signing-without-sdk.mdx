@@ -143,14 +143,15 @@ def uuid7():
     return f"{text[:8]}-{text[8:12]}-{text[12:16]}-{text[16:20]}-{text[20:]}"
 
 
-def accept_best_quote(rfq_id, key):
+def accept_best_quote(rfq_id, key, idempotency_key):
+    """Make idempotency_key with uuid7() and save it first: resend it unchanged after a lost response."""
     deployment = requests.get(f"{API}/v1/deployment", timeout=10).json()
     quotes = requests.get(f"{API}/v1/rfqs/{rfq_id}/quotes", headers=HEADERS, timeout=10).json()["quotes"]
     quote = next(q for q in quotes if q["kind"] == "ENTRY")  # a taker is shown the best quote only
     signature = sign_taker_accept(deployment, quote["signing"]["entry"], key)
     response = requests.post(
         f"{API}/v1/quotes/{quote['quote_id']}/accept",
-        headers={**HEADERS, "Idempotency-Key": uuid7()},  # keep it and resend it on every retry
+        headers={**HEADERS, "Idempotency-Key": idempotency_key},
         json={"taker_signature": signature},
         timeout=10,
     )

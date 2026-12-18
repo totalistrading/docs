@@ -8,7 +8,7 @@ Every Totalis market is a Hyperliquid HIP-4 outcome. Its `outcome_id` is Hyperli
 number names the market on Totalis and on HyperCore.
 
 ```bash
-curl "https://hip4-api.totalis.trade/v1/markets?limit=1"
+curl "https://hip4-api.totalis.trade/v1/markets?limit=1" | jq ".items[0]"
 ```
 
 ```json
@@ -30,8 +30,8 @@ curl "https://hip4-api.totalis.trade/v1/markets?limit=1"
 | Name | Is | Example |
 | --- | --- | --- |
 | `outcome_id` | One market: a HIP-4 outcome. A decimal string. | `"1473"` |
-| `native_question_id` | The Hyperliquid question the market belongs to, such as a league winner with one market per team. `null` for a standalone market. | `"198"` |
-| Discovery `id` | A group in [List questions](/hyperliquid/api-reference/markets/list-questions), by `kind`: `QUESTION`, `STANDALONE`, `SERIES` or `GAME` | `"question:198"` |
+| `native_question_id` | The Hyperliquid question the market belongs to, such as a league winner with one market per team. `null` for a standalone market. [Get market](/hyperliquid/api-reference/markets/get-market) returns the parent `question` for a grouped market and `question: null` for a standalone one. | `"198"` |
+| Discovery `id` | A group in [List questions](/hyperliquid/api-reference/markets/list-questions), by `kind`: `QUESTION` or `STANDALONE` | `"question:198"` |
 | `side` | `YES` or `NO`. A leg is an `outcome_id` and a `side`. | `{ "outcome_id": "1473", "side": "YES" }` |
 | Side index | `0` for `YES`, `1` for `NO`. Signed terms use the index. | `0` |
 | `coin` | The side's HyperCore coin: `#`, then `10 * outcome_id + side index`. Hyperliquid's books and fills use it. | `"#14730"` |
@@ -59,7 +59,7 @@ documents the encoding on
 | --- | --- | --- |
 | `status` | `ACTIVE`, `CLOSED`, `UNSUPPORTED` | Whether the outcome is live on Hyperliquid, and whether Totalis supports it |
 | `eligibility.status` | `ENABLED`, `DISABLED` with a `reason` | Whether Totalis takes new positions on the market at all |
-| `combo.status` | `OPEN` with `closes_at`, or `CLOSED` with a `reason` and `opens_at` | Whether an RFQ may use the market as a leg now ([Which markets can be a leg](/hyperliquid/guides/trading#which-markets-can-be-a-leg)) |
+| `combo.status` | `OPEN`, usually with `closes_at`; or `CLOSED` with a `reason` and `opens_at`, which is `null` unless the reason is `OUTSIDE_WINDOW` with a known event time | Whether an RFQ may use the market as a leg now ([Which markets can be a leg](/hyperliquid/guides/trading#which-markets-can-be-a-leg)) |
 | `sides[].reference.freshness` | `FRESH` or `STALE`, and `UNKNOWN` when the side has no price (`availability` `UNAVAILABLE`) | Whether the price is recent. Price your own legs from Hyperliquid's books, not from a `STALE` reference. |
 
 `eligibility` and `combo` are independent. A market can trade alone on the HyperCore order book while Combos are
@@ -71,7 +71,7 @@ A market resolves on HyperCore to a fraction of 1 for `YES`. `NO` pays one minus
 
 | Where | Field | Values |
 | --- | --- | --- |
-| [Get market](/hyperliquid/api-reference/markets/get-market) | `result.result_state` | `UNRESOLVED`, `NUMERIC_RECORDED` (with `yes_factor_numerator` over `factor_scale`), `RECOGNIZED_NONNUMERIC_OBSERVED` |
+| [Get market](/hyperliquid/api-reference/markets/get-market) | `result.result_state` | `UNRESOLVED`, `NUMERIC_RECORDED` (with `yes_factor_numerator` over `factor_scale`), `RECOGNIZED_NONNUMERIC_OBSERVED`; or no `result_state` and `availability` `UNAVAILABLE` with a `reason` when it could not be read |
 | [Get market results](/hyperliquid/api-reference/markets/get-market-results) | `state`, `yes_fraction` | `SETTLED` with `yes_fraction` such as `"1"`, `"0"` or `"0.5"`; `PENDING`; `NONNUMERIC`; `UNKNOWN` |
 
 Most markets resolve to `1` or `0`. Some resolve to a fraction, such as `0.5`. A Combo pays its `payout` times the
@@ -94,5 +94,5 @@ None of these reads needs a key.
 Only markets that Combos can take right now:
 
 ```bash
-curl "https://hip4-api.totalis.trade/v1/markets?combo=OPEN&limit=50"
+curl "https://hip4-api.totalis.trade/v1/markets?combo=OPEN&eligibility=ENABLED&limit=50"
 ```
