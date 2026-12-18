@@ -166,7 +166,7 @@ transfer and their payouts. Only the signer can withdraw that balance. Changing 
 1. The controller calls `setQuoteSigner` with a fresh signer to replace the bot, or with the zero address to stop
    all quoting. Every accept of your quotes reverts until a signer is set again.
 2. Keep the old bot answering acceptances until that transaction is mined. After that, acceptances signed for the
-   old signer fail with `QUOTE_SIGNER_CHANGED` and nothing fills.
+   old signer fail with `QUOTE_SIGNER_CHANGED` (`422 WRONG_AUTHORITY` for a cash-out) and nothing fills.
 3. [Revoke the bot's API key](#manage-keys). Changing the signer leaves the API key active, and revoking the API
    key leaves the signer in place.
 
@@ -306,8 +306,9 @@ every update.
 
 Before you quote:
 
-- Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) for the current fees. A
-  quote with other fees is refused.
+- Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) for the current fees, and price with
+  them. You send only the payout: Totalis adds the vault's current fees. If the fees change after an RFQ opens, a
+  quote on it is refused with `409 STATE_CONFLICT`.
 - Check your capital: the latest [`capital` frame](/hyperliquid/api-reference/websocket/maker#capital) if you
   subscribed with `capital`, otherwise a read. If `context.freshness` is not `CURRENT`, stop quoting until it is.
 
@@ -464,7 +465,7 @@ Follow `operation_id` on `OPERATION_UPDATED`, since an `ACCEPTED` fill can still
     | Error | Means | Do |
     | --- | --- | --- |
     | `409 QUOTE_CAPACITY_EXCEEDED` | Your free capital, less your confirmed fills not yet on-chain, does not cover this fill. | Nothing filled. Quote smaller, or add capital. |
-    | `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED` | The quote moved on, or your quote signer changed after the taker accepted. | Nothing filled. Drop it. |
+    | `409 QUOTE_EXPIRED`, `QUOTE_SIGNER_CHANGED` | The quote moved on, or your quote signer changed after the taker accepted. A cash-out answers a signer change with `422 WRONG_AUTHORITY`. | Nothing filled. Drop it. |
     | `409 STATE_CONFLICT` | The deadline passed, or the trade can no longer open, for example because a leg resolved. For a `transfer`, also when the quote signer's vault balance no longer covers the price. | Nothing filled. |
     | `422 INVALID_SIGNATURE`, `WRONG_AUTHORITY` | The current quote signer did not sign these exact terms. | Check `signer` in [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) and the terms before retrying. |
     | `503 DEPENDENCY_STALE` | Totalis cannot check this fill right now. | Resend the same answer before the deadline. |
@@ -499,8 +500,8 @@ sees only the best bid.
 
 If the quote signer is an embedded Totalis app wallet, you receive only the cash-outs of positions you back.
 Otherwise you receive every cash-out. Totalis checks the signer, even when the controller is a different wallet.
-An owner whose account is withdraw-only can sell back but not transfer, so only the backing maker receives its
-cash-out.
+An owner whose account is withdraw-only can sell back but not transfer: other makers still receive its cash-out, but
+their bids on it are refused.
 
 You send only the `price`, in atomic USDC, the same call for either kind:
 

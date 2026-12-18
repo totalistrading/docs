@@ -29,8 +29,10 @@ December 18, 2026
 
 - `onRecord` on `grantVaultAgent` and `revokeVaultAgent` saves a `VaultAgentRecord` before sending. After a lost
   response, `recoverVaultAgent(record)` finds the operation. When it returns `undefined`, the request can still
-  arrive: keep the record and read again
-  ([Agent wallets](/hyperliquid/agent-wallets#manage-vault-agents)).
+  arrive: keep the record and read again. Before a fresh attempt, `resolveVaultAgent(record)` returns the operation
+  or blocks that request for good ([Agent wallets](/hyperliquid/agent-wallets#manage-vault-agents)).
+- `vaultAgents({ scope: "all" })` includes agents on earlier vaults. Revoke one by passing its row's `vaultAddress`,
+  `agent` and `expectedNonce` to `revokeVaultAgent`.
 - `signRunOffClaim` returns `operationId` before you send the claim, and takes `expectedAmount` to stop when the
   amount changed.
 
@@ -221,8 +223,7 @@ One call per action, and no quote timing.
   `outcome` is an `AcceptOutcome`.
 - Cancel RFQ takes no `Idempotency-Key`.
 - `issueApiKey` takes `preset: "TAKER"` or `"MAKER"` in place of `scopes` ([API keys](/hyperliquid/sdk/trading#api-keys)).
-- An RFQ stays open while the taker's account stream is connected, until its `expires_at` at the latest. Opening
-  more RFQs than the open-RFQ limit closes the oldest ([Limits](/hyperliquid/limits-and-fees#rfqs-and-quotes)).
+- An RFQ stays open while the taker's account stream is connected, until its `expires_at` at the latest.
 - `getMarketHistory` and `GET /v1/markets/{outcome_id}/history` are gone: read
   [Get chart](/hyperliquid/api-reference/markets/get-chart).
 
@@ -257,7 +258,7 @@ One call per action, and no quote timing.
   work with an API key.
 - `legsHash`, `readLegState` and `legStateReadGas`.
 - `GET /v1/markets` takes `combo=OPEN`, `listMarkets(filters)` pages it, and `combo.status` closes with
-  `EVENT_PASSED`; games in play stay open until the resolution backstop ([Find Combo markets](/hyperliquid/sdk/trading#find-combo-markets)).
+  `EVENT_PASSED` once a market's event starts: a game no longer stays open in play ([Find Combo markets](/hyperliquid/sdk/trading#find-combo-markets)).
 
 ## 0.93.1
 

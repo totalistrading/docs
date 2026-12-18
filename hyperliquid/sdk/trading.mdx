@@ -120,7 +120,7 @@ HyperCore for the bridge's gas ([Limits](/hyperliquid/limits-and-fees)).
 | `legs` | | The legs. They are sent sorted by numeric `outcome_id`. |
 | `stake` | | The stake in atomic USDC |
 | `builderCode` | | Your partner [builder code](/hyperliquid/build/builder-codes), sent as `builder_code`. It credits your revenue share and costs the user nothing. |
-| `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable quote, the first included. With none in time, the RFQ is cancelled. |
+| `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable quote, the first included. With no first quote in time, the RFQ is cancelled and the call throws a `TimeoutError`. |
 | `collectMs` | 1,000 | How long to keep collecting after the first quote `choose` would take. `0` takes it at once. |
 | `choose` | `bestQuote()`, or `bestNetQuote()` with `minNetPayout` | `(quotes) => quote`: picks a listed quote, or `undefined` to keep waiting |
 | `approvalValue` | `defaultWalletApproval`, or the shortfall when larger | The approval a permit sets when the approval left is short of the wallet's part. `null` never asks a permit; it throws `WalletApprovalError` `INSUFFICIENT_APPROVAL`. |
@@ -151,7 +151,7 @@ bid is a `SellBackQuote` from the maker that backs the position or a `TransferQu
 | --- | --- | --- |
 | `positionId` | | The position to sell |
 | `maxAttempts` | 4 | The most accepts sent. If the bid was just replaced, it takes the next one at no lower a price. |
-| `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable bid. None in time ends the call. |
+| `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable bid. With no first bid in time, the RFQ is cancelled and the call throws a `TimeoutError`. |
 | `choose`, `collectMs` | `bestBid()`, 1,000 | As for `openPosition`. `bestBid(minPrice)` takes only bids paying at least `minPrice`. |
 | `onSigned` | | Awaited with the signed record before it is sent. Persist it to [recover](/hyperliquid/sdk/resume-and-retry#entry-and-cash-out). |
 | `signal` | | An `AbortSignal` that stops the call |
@@ -237,8 +237,8 @@ is `false`.
 
 Both states are live. `combo.status` opens when the event is within the window on
 [Limits](/hyperliquid/limits-and-fees). It closes with
-`reason: "EVENT_PASSED"` once the event starts (a game's kickoff, a policy decision) or its result can be known.
-Makers refuse such a leg, so a game is not offered in play.
+`reason: "EVENT_PASSED"` once the event starts (a game's kickoff, a policy decision) or its result can be known. A
+game's winner, spread or total stays open while the game is played, until its resolution backstop.
 
 ## API keys
 
