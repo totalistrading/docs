@@ -8,7 +8,8 @@ The SDK follows [semantic versioning](https://semver.org). The full record of ev
 the published package (`node_modules/@totalis/hip4-client/CHANGELOG.md`), not in a git repository. Below are the
 releases that change how an integration behaves. Each one lists what needs you to act under **Breaking**.
 
-Releases with no change for API integrators: 0.202.0, 0.201.0, 0.200.0, 0.198.0, 0.193.0 and 0.189.0.
+Releases with no change for trading or market-making integrations: 0.202.0, 0.201.0, 0.200.0, 0.198.0, 0.193.0 and
+0.189.0 (0.193.0 and 0.189.0 add only app fields, such as badges and trading rewards).
 
 ## 0.203.0
 
@@ -23,20 +24,14 @@ December 18, 2026
   missing account proof never shows that a trade or transfer failed.
 - `recoverWalletApproval` refuses a record from another deployment with `RecordScopeError`. Read the new vault's
   approval before asking for another permit.
-- `run_off[].vault_balance` in `GET /v1/me/balances` counts an earlier vault's USDC before reservations. Count it once
-  in portfolio value, and add it to available cash only once it is credited.
 
 **Added**
 
-- `vaultAgents({ scope: "all" })` lists grants on earlier vaults too. Revoke one with
-  `revokeVaultAgent({ agent, vaultAddress, expectedNonce })`, taking all three from the same row.
 - `onRecord` on `grantVaultAgent` and `revokeVaultAgent` saves a `VaultAgentRecord` before sending. After a lost
-  response, `recoverVaultAgent(record)` finds the operation, and `resolveVaultAgent(record)` settles the request
-  before a fresh attempt ([Agent wallets](/hyperliquid/agent-wallets#manage-vault-agents)).
+  response, `recoverVaultAgent(record)` finds the operation
+  ([Agent wallets](/hyperliquid/agent-wallets#manage-vault-agents)).
 - `signRunOffClaim` returns `operationId` before you send the claim, and takes `expectedAmount` to stop when the
   amount changed.
-- `run_off[].pending_core_exit` in `GET /v1/me/balances`, and `earlier_exits` in `GET /v1/me/core-exits`.
-- `WALLET_BALANCE_CHANGED` carries `from_vault: true` for a vault payout. Leave it out of deposit alerts.
 
 ## 0.199.0
 
@@ -160,6 +155,16 @@ December 14, 2026
 - `maker.bid` works on any cash-out that reaches the maker. `maker.buyer()` and `buyerTransactions` fund and withdraw
   the vault balance that pays for transfers ([Cash-outs](/hyperliquid/guides/market-making#cash-outs)).
 
+## 0.187.0
+
+December 14, 2026
+
+**Changed**
+
+- `createRfq` refuses an entry stake over the account's wallet USDC and free vault cash, less pending holds, plus the
+  free HyperCore USDC one accept can bridge from a single source, with `409 INSUFFICIENT_BALANCE` naming `/stake`. No
+  maker sees the RFQ.
+
 ## 0.172.0
 
 December 7, 2026
@@ -249,8 +254,8 @@ One call per action, and no quote timing.
 - `deposit({ amount })` ([Deposit](/hyperliquid/sdk/trading#deposit)). `deposit`, `signDeposit` and `returnToCore`
   work with an API key.
 - `legsHash`, `readLegState` and `legStateReadGas`.
-- `GET /v1/markets` takes `combo=OPEN`, `listMarkets(filters)` pages it, and `combo.state` closes with
-  `EVENT_PASSED` when the event starts ([Find Combo markets](/hyperliquid/sdk/trading#find-combo-markets)).
+- `GET /v1/markets` takes `combo=OPEN`, `listMarkets(filters)` pages it, and `combo.status` closes with
+  `EVENT_PASSED`; games in play stay open until the resolution backstop ([Find Combo markets](/hyperliquid/sdk/trading#find-combo-markets)).
 
 ## 0.93.1
 
@@ -293,7 +298,7 @@ trade ([Why an entry did not trade](/hyperliquid/sdk/trading#why-an-entry-did-no
 **0.61.0**. `listApiKeys`, `revokeApiKey`, `QUOTING_BOT_SCOPES`, `COLLATERAL_SCOPES` and `examples/onboard.mjs`.
 
 **0.57.0**. A resumed account stream is `live` only after its replay is applied. An unread balance throws
-`BalanceUnknownError`, and an unavailable Core exit throws `ExitUnavailableError`.
+`BalanceUnknownError`, and a Core exit on a deployment without HyperCore exits throws `ExitUnavailableError`.
 
 **0.55.0**. Cash-out RFQs carry `net_stake` and `payout`.
 

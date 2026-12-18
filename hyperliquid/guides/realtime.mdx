@@ -73,9 +73,10 @@ WebSocket where to start sending changes. You need a cursor even on your first c
 | It changes owner (a cash-out to another maker) | `POSITION_CLOSED` for the seller, `POSITION_TRANSFERRED` for the buyer | `POSITION_TRANSFERRED` | Read the position |
 | It settles or closes | `POSITION_SETTLED`, `POSITION_CLOSED`, `POSITION_UPDATED` | The same | Read the position |
 
-- An RFQ that reaches `expires_at` sends no event. Track it yourself against the venue's clock (`GET /v1/time`), not
-  the device's. An RFQ Totalis closes earlier, because your
-  stream went quiet or you opened more RFQs than you can hold, reads `EXPIRED` and sends `RFQ_CANCELLED`.
+- An RFQ that reaches `expires_at` reads `EXPIRED` and sends no event. Track it yourself against the venue's clock,
+  not the device's: `GET https://hip4-api.totalis.trade/v1/time` returns `{"server_time": "<ISO time>"}`.
+- An RFQ Totalis closes earlier, because your stream went quiet or you opened more RFQs than you can hold, reads
+  `CANCELLED` and sends `RFQ_CANCELLED`.
 - Withdrawals, HyperCore exits and maker collateral reductions send `WITHDRAWAL_UPDATED`, `CORE_EXIT_UPDATED` and
   `COLLATERAL_REDUCTION_UPDATED` as they change.
 - Position, capital and wallet balance events are pointers: what changed and the block it changed in, not the new
@@ -95,7 +96,7 @@ Every close the server sends carries an error code as its reason, and the code's
 | `reset` frame, then `CURSOR_RESET` | Reload the lists and subscribe with the earliest new `stream.cursor`. |
 | `SLOW_CONSUMER` | You fell behind. Reconnect with backoff and resume. Apply events off the socket's read loop. |
 | `CONNECTION_DRAIN`, `SOURCE_UNAVAILABLE`, `DEPENDENCY_STALE`, `INTERNAL_ERROR` (close `1011`) | Reconnect with backoff and resume. |
-| `RESNAPSHOT_REQUIRED` (market data socket) | Reload over HTTP and subscribe again. |
+| `RESNAPSHOT_REQUIRED` (market data socket) | Reload over HTTP, reconnect, then subscribe. |
 | `SUBPROTOCOL_REQUIRED` | Stop. Open the socket with the `totalis.realtime.v2` subprotocol. |
 | `INVALID_SUBSCRIPTION` | Check that `subscription.cursor` is the full cursor object, and omit `snapshot`. |
 | `SUBSCRIPTION_DENIED`, `AUTHORIZATION_REVOKED` | Check your key and its scopes. |

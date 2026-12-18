@@ -65,8 +65,8 @@ There is no opening snapshot.
 }
 ```
 
-`1008 INVALID_SUBSCRIPTION` on connect means a missing `subscription.cursor`, `snapshot: true`, a late first
-frame, malformed JSON or an unknown field.
+`1008 INVALID_SUBSCRIPTION` on connect means the subscribe frame was refused, for example a missing
+`subscription.cursor`, `snapshot: true`, a late first frame, malformed JSON or an unknown field.
 `SUBSCRIPTION_DENIED` means your key cannot use that subscription.
 
 ## Frames
@@ -79,7 +79,7 @@ Every server frame is `{ "channel": ..., "data": ... }`.
 | `event` | Each committed change, in order | `cursor`, `event_id`, `event_type`, `occurred_at`, `payload` |
 | `publication` | Each heartbeat, with `publication_freshness` | `cursor`, `source_cut_at`, `server_time`, or `null` when coverage is unknown. Treat `null` as not fresh. |
 | `readInvalidated` | With `account_reads`, when an account read changed | The `resources` to read again |
-| `capital` | On the maker channel with `capital: true`, when the maker's capital changes | The maker's capital ([Maker channel](/hyperliquid/api-reference/websocket/maker)) |
+| `capital` | On the maker channel with `capital: true`: on subscribe, when the maker's capital changes, and periodically | The maker's capital ([Maker channel](/hyperliquid/api-reference/websocket/maker)) |
 | `marketRefresh` | After `subscriptionResponse` and when the market catalog changes | `catalog_generation`, `resource: "/v1/markets"` |
 | `drain` | The server is restarting | `deadline`, `retry_after_ms` |
 | `reset` | Right before a close with `CURSOR_RESET` | None |
@@ -149,4 +149,4 @@ to do:
 An account holds a limited number of open streams, counted separately for its API keys and for its sessions
 ([Limits](/hyperliquid/limits-and-fees#websocket-and-keys)). With an API key, one over the limit is refused with
 `429` and `Retry-After`. With a session, the newest replaces the oldest, which closes with `STREAM_REPLACED`. A
-dropped stream can hold its slot for up to 30 seconds.
+dropped stream can hold its slot for a short time ([Limits](/hyperliquid/limits-and-fees#websocket-and-keys)).

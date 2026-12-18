@@ -21,7 +21,7 @@ to sign, and USDC on HyperEVM in your wallet (`usdc.address` in
 An RFQ stays open while your account stream is connected. Makers keep pricing it until you accept, cancel or
 disconnect. It closes a short time after your stream disconnects, and has a maximum lifetime
 ([Limits](/hyperliquid/limits-and-fees#limits)). Your account also holds a limited number of open RFQs: opening one
-more closes your oldest, which then reads `EXPIRED`. Cancel the RFQ when you stop showing its price. Create a new
+more closes your oldest, which then reads `CANCELLED` and sends `RFQ_CANCELLED`. Cancel the RFQ when you stop showing its price. Create a new
 one when the legs or stake change.
 
 ## Open a position
@@ -283,8 +283,9 @@ combines with anything. The leg count is on [Limits](/hyperliquid/limits-and-fee
 | A `side` other than `YES` or `NO` | `400 INVALID_REQUEST`. |
 | An `outcome_id` that is not a canonical decimal | `400 INVALID_REQUEST`. |
 | A leg whose market can't be a leg now ([above](#which-markets-can-be-a-leg)) | `400 INVALID_REQUEST`, with `field_violations` naming `/legs/{i}/outcome_id` and the reason in the message ([Errors](/hyperliquid/errors#codes)). |
-| An `outcome_id` that is not a current market | `400 INVALID_REQUEST`, reason `UNKNOWN_OUTCOME`. |
-| A side with no current reference price | `400 INVALID_REQUEST`, reason `REFERENCE_UNAVAILABLE` or `REFERENCE_STALE`. |
+| An `outcome_id` that is not a current market | `400 INVALID_REQUEST`, reason `UNKNOWN_OUTCOME`, with `field_violations` naming `/legs/{i}/outcome_id`. |
+| A side with no current reference price | `400 INVALID_REQUEST`, reason `REFERENCE_UNAVAILABLE`. |
+| A reference price that has gone stale | `503 DEPENDENCY_STALE` with `Retry-After`. Retry after it. |
 | Two strikes on the same side of one price, such as `YES` above 100k and `YES` above 110k | `400 INVALID_REQUEST`, reason `REDUNDANT_LEGS`. The tighter strike implies the other. |
 | Picks that no single score or price can all win | `400 INVALID_REQUEST`, reason `UNWINNABLE_LEGS`. |
 

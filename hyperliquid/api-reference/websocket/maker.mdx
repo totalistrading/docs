@@ -89,7 +89,7 @@ A key receives only the frames its scopes allow:
 
 | `event_type` | When | `payload` |
 | --- | --- | --- |
-| `RFQ_CREATED` | An RFQ opened | Entry: `rfq_id`, `kind: ENTRY`, `taker`, `stake`, `legs`, `created_at`, `expires_at`. Cash-out: `rfq_id`, `kind: CASHOUT`, `position_id`, `taker` (the position's owner), `maker_id` (the maker that backs it), `net_stake`, `payout`, `legs`, `created_at`, `expires_at`. It carries no chain state: read the legs' state yourself. What the cash-out fields mean is on [Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out). You receive the cash-outs of positions you back. Unless your quote signer is an embedded Totalis app wallet, you also receive other makers' [cash-outs](/hyperliquid/guides/market-making#cash-outs), except an owner's whose account is withdraw-only. |
+| `RFQ_CREATED` | An RFQ opened | Entry: `rfq_id`, `kind: ENTRY`, `taker`, `stake`, `legs`, `created_at`, `expires_at`. Cash-out: `rfq_id`, `kind: CASHOUT`, `position_id`, `taker` (the position's owner), `maker_id` (the maker that backs it), `net_stake`, `payout`, `legs`, `created_at`, `expires_at`. It carries no chain state: read the legs' state yourself. What the cash-out fields mean is on [Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out). You receive the cash-outs of positions you back. Unless your quote signer is an embedded Totalis app wallet, you also receive other makers' [cash-outs](/hyperliquid/guides/market-making#cash-outs), except cash-outs whose owner's account is withdraw-only. |
 | `RFQ_ACCEPTED` | The winning maker confirmed a taker's acceptance on the RFQ, yours or another maker's. Stop quoting it. | `rfq_id`, `status`, `reason`, `created_at`, `expires_at`. An entry RFQ also carries `accepted_payout`: the accepted quote's gross payout in atomic USDC (6 decimals). It never says which maker quoted it. |
 | `RFQ_CANCELLED`, `RFQ_FAILED`, `RFQ_DECLINED` | An RFQ ended. Stop quoting it. `RFQ_CANCELLED` covers a taker who cancelled, and a taker whose stream dropped once the RFQ's [hold](/hyperliquid/limits-and-fees#rfqs-and-quotes) lapsed, not at the moment of the disconnect. `RFQ_DECLINED` means every quoting maker declined. | `rfq_id`, `status`, `reason`, `created_at`, `expires_at` |
 | `QUOTE_ACCEPTED` | A taker accepted your quote | `quote_id`, `rfq_id`, `kind` (`ENTRY`, `SELL_BACK` or `TRANSFER`), `deadline`, and one terms object: `entry`, `sell_back` or `transfer`, per `kind`. Answer with [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) before `deadline`. |
@@ -124,8 +124,8 @@ With `capital: true`, the stream sends your capital as a `capital` frame. `data`
 
 The example shows a few fields; a frame carries all of them.
 
-A frame arrives right after you subscribe, again when your capital changes (a confirmed fill, a deposit or a
-withdrawal), and at least every 5 seconds. Each is usually about a second behind the change. Keep the latest frame
+A frame arrives right after you subscribe, again when your capital changes (for example a confirmed fill, a deposit,
+a withdrawal, or a collateral reduction or entry landing), and at least every 5 seconds. Each is usually about a second behind the change. Keep the latest frame
 and check its `MAKER_QUOTE` action against it before you quote, instead of reading capital in your quote path. Check
 `context.freshness` too: treat anything but `CURRENT` as you would on the HTTP read.
 

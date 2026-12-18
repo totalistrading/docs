@@ -177,7 +177,7 @@ balance, it throws `BalanceUnknownError` before anything is signed.
 
 - A refused withdrawal can still pay. Check `normalizeError(error).mayStillRun` and call `resend()` on the error,
   never a new withdrawal ([Errors](/hyperliquid/sdk/resume-and-retry#errors)).
-- `409 ACTION_IN_FLIGHT` means a Combo is still waiting for its maker and holds the account's cash. Nothing was
+- `409 ACTION_IN_FLIGHT` means an earlier pending trade or transfer is using the account's cash. Nothing was
   created. Read the balances once it ends and try again.
 
 ## Deposit
@@ -426,9 +426,10 @@ await cancelSingles(agent, network, [{ outcomeId: "1209", side: "YES", cloid }])
 | `approveHyperliquidAgent(wallet, network, agent, name)` | Approves a Hyperliquid [agent wallet](/hyperliquid/agent-wallets#hyperliquid-agent-for-the-order-book) under `name`. Approve a fresh key every time. |
 | `placeSingle(signer, network, order)` | Signs one order with the account or its agent and sends it. `answer.kind` is `resting`, `filled` (with `shares` and `averagePrice`), `refused` (with Hyperliquid's `error`) or `unknown`. |
 | `placeSingleIoc(signer, network, request)` | A market order with a saved record (`SingleOrderRecord`), placed at most once per `intentId` across reloads. Settle it with `settleSingleOrder`. |
+| `totalis.settleSingleOrder(record, { info?, signal? })` | Settles a saved `SingleOrderRecord` (the IOC's terms and `cloid`, saved before signing) from Hyperliquid's evidence and returns a `SingleOrderOutcome` |
 | `cancelSingles(signer, network, targets)` | Cancels resting orders, all by `cloid` or all by `oid` |
 | `readSingleOrder(network, account, id)` | Hyperliquid's status of one order by `cloid` or `oid`. `null` is a hint that Hyperliquid holds none, never proof the order did not land. |
-| `outcomeCoin(outcomeId, side)`, `outcomeAsset(outcomeId, side)` | HyperCore's coin name and asset ID for one side: coin `#` then `outcome_id * 10`, plus 1 for `NO` |
+| `outcomeCoin(outcomeId, side)`, `outcomeAsset(outcomeId, side)` | HyperCore's coin name and asset ID for one side: coin `#` then `outcome_id * 10`, plus 1 for `NO`; asset `100000000 + outcome_id * 10 + side`, where `YES` is 0 and `NO` is 1 |
 | `hyperliquidNetwork(chainId)` | The Hyperliquid network for a deployment's `chain_id` |
 
 An order takes:

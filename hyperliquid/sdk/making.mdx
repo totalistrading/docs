@@ -45,7 +45,11 @@ maker.onRfq(
 );
 
 process.once("SIGINT", async () => {
-  await maker.close(); // cancels your open quotes and closes the stream
+  const result = await maker.close(); // cancels your open quotes and closes the stream
+  if (result === undefined) {
+    // the cancel failed: retry cancelAllQuotes() or alert
+    process.exit(1);
+  }
   process.exit(0);
 });
 ```
@@ -142,7 +146,7 @@ then publish.
 | --- | --- |
 | `cancelQuote(quoteId)` | Removes one quote. While an accept of it waits for your answer, decline the accept instead ([Cancel a quote](/hyperliquid/guides/market-making#cancel-a-quote) has each response). |
 | `cancelAllQuotes()` | Removes every open quote of this maker and answers `{ cancelled, pending }`. A quote whose accept waits for your answer stays, counted in `pending`. |
-| `close()` | Starts `cancelAllQuotes()` and closes the stream at once. Await it before the process exits: it resolves to the cancel's answer, or `undefined` if the cancel failed. It never rejects. Quotes whose accept waits for your answer stay up, and with the stream closed they become missed confirms. |
+| `close()` | Starts `cancelAllQuotes()` and closes the stream at once. Await it before the process exits: it resolves to the cancel's answer, or `undefined` if the cancel failed. It never rejects. Quotes whose accept waits for your answer stay up, and with the stream closed they become missed confirms: before `close()`, confirm or decline each accept in `pending` before its deadline. |
 
 Publish again to come back. There is no cancel-on-disconnect: a bot that stops without `close()` keeps its
 quotes up, and takers can accept them, until it misses a confirm, which withdraws all of them.
