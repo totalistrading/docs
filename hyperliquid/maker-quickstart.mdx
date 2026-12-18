@@ -1,0 +1,143 @@
+---
+title: 'Maker quickstart'
+icon: 'bolt'
+description: 'From a fresh wallet to a market-making bot quoting live RFQs: open and fund a maker, get its key, run the starter bot, and stop it safely.'
+---
+
+This page takes you from nothing to a bot that quotes real RFQs in production. It uses one wallet as the maker's
+controller and quote signer. For a bot hosted on a server you don't fully trust, use a
+[separate quote signer](/hyperliquid/agent-wallets#quote-signer-for-market-makers) instead.
+
+You need Node.js, and a wallet on HyperEVM with HYPE for gas and the USDC you will quote with. Makers are never
+sponsored: the wallet pays the gas for every vault transaction.
+
+<Steps>
+  <Step title="Make a maker wallet">
+    Generate a key on the machine that will run the bot:
+
+    ```bash
+    npm install @totalis/hip4-client viem
+    npm install -D tsx
+    node -e 'console.log(require("viem/accounts").generatePrivateKey())'
+    ```
+
+    Store it as `TOTALIS_WALLET_KEY` and send HYPE and USDC to its address on HyperEVM. This wallet becomes the
+    maker's controller, the only key that can withdraw its collateral, and it cannot be changed later
+    ([Your maker wallet](/hyperliquid/guides/market-making#your-maker-wallet)). Use a new wallet with no personal
+    positions.
+
+    To use your Totalis app account's wallet instead, [export its key](/hyperliquid/guides/market-making#in-a-browser-once).
+  </Step>
+  <Step title="Open and fund the maker">
+    `setup.mts` opens the maker, signs in, admits it, issues the bot's API key and deposits 100 USDC into the maker
+    vault. Change `DEPOSIT` to the amount you want to back positions with.
+
+    ```ts setup.mts
+    import { createClient, unwrap } from "@totalis/hip4-client";
+    import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
+    import { controllerTransactions, openMakerVaultTransaction, waitForMaker } from "@totalis/hip4-client/maker";
+    import { toTotalisSigner } from "@totalis/hip4-client/signer";
+    import { signInWithWallet } from "@totalis/hip4-client/wallet-session";
+    import { createPublicClient, createWalletClient, defineChain, http, parseAbi } from "viem";
+    import { privateKeyToAccount } from "viem/accounts";
+
+    const DEPOSIT = 100_000_000n; // 100 USDC, in atomic units (6 decimals)
+    const origin = "https://app.totalis.trade";
+    const wallet = privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`);
+
+    // HyperEVM, where the maker vault lives. Your wallet pays the gas in HYPE.
+    const rpc = "https://rpc.hyperliquid.xyz/evm";
+    const chain = defineChain({ id: 999, name: "HyperEVM", nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } });
+    const reader = createPublicClient({ chain, transport: http(rpc) });
+    const writer = createWalletClient({ account: wallet, chain, transport: http(rpc) });
+    async function send(call: { to: string; data: string; value: string }) {
+      const hash = await writer.sendTransaction({ to: call.to as `0x${string}`, data: call.data as `0x${string}`, value: BigInt(call.value) });
+      const receipt = await reader.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") throw new Error(`transaction ${hash} reverted`);
+    }
+
+    // 1. Open the maker. This wallet becomes its controller and quote signer. Skip it on a rerun.
+    const deployment = unwrap(await createClient("production").GET("/v1/deployment"));
+    const vault = deployment.vault_address as `0x${string}`;
+    const makerOf = parseAbi(["function makerOf(address) view returns (uint64)"]);
+    if ((await reader.readContract({ address: vault, abi: makerOf, functionName: "makerOf", args: [wallet.address] })) === 0n) {
+      await send(openMakerVaultTransaction(deployment, wallet.address));
+    }
+
+    // 2. Sign in. Until Totalis has indexed the new maker, sign-in answers ACCESS_REQUIRED: retry.
+    let session;
+    for (let attempt = 1; session === undefined; attempt++) {
+      try {
+        session = await signInWithWallet({ environment: "production", signer: wallet, origin });
+      } catch (error) {
+        if ((error as { code?: string }).code !== "ACCESS_REQUIRED" || attempt === 40) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+      }
+    }
+    const onSession = { accessToken: session.access_token, headers: { Origin: origin } };
+
+    // 3. Admit the maker.
+    const ready = await waitForMaker(createClient("production", onSession));
+    if (ready.state !== "READY") throw new Error(`maker is ${ready.state}: email founders@totalis.trade`);
+
+    // 4. Issue the bot's key. It quotes and confirms, but cannot move vault money.
+    const keys = createApiKeyClient("production", onSession);
+    const quoting = await issueApiKey(keys, toTotalisSigner(wallet), {
+      maker: ready.makerId, label: "Quoting bot", preset: "MAKER", expires_in_days: 90,
+    });
+
+    // 5. Fund the maker vault.
+    const controller = controllerTransactions(deployment, ready.makerId, wallet.address);
+    await send(controller.approveUsdc(DEPOSIT));
+    await send(controller.deposit(DEPOSIT));
+
+    console.log(`TOTALIS_MAKER_ID=${ready.makerId}`);
+    console.log(`TOTALIS_MAKER_KEY=${quoting.secret}`); // shown once: store it now
+    ```
+
+    ```bash
+    TOTALIS_WALLET_KEY=0x... npx tsx setup.mts
+    ```
+
+    It prints `TOTALIS_MAKER_ID` and `TOTALIS_MAKER_KEY`. Store both: the key is shown once. If the script stops
+    partway, run it again: it skips opening a maker the wallet already opened. A rerun issues another key and
+    deposits again. What each step does, and the states `waitForMaker` can return, are on
+    [Market making](/hyperliquid/guides/market-making#headless).
+  </Step>
+  <Step title="Run the starter bot">
+    Copy `bot.mts` from [Build a maker bot with AI](/hyperliquid/guides/build-with-ai#starter-bot). It prices each
+    leg from Hyperliquid's books, quotes below fair value, sizes quotes to your capital, re-prices before it
+    confirms an accept, and passes on every cash-out.
+
+    ```bash
+    TOTALIS_WALLET_KEY=0x... TOTALIS_MAKER_ID=... TOTALIS_MAKER_KEY=ttk_... npx tsx bot.mts
+    ```
+
+    Read its settings before you start it, and start with a small `MAX_NET_STAKE`. To watch RFQs without quoting
+    first, use a [read-only key](/hyperliquid/guides/market-making#observe-rfqs-without-quoting).
+  </Step>
+  <Step title="Check it's working">
+    With the bot's key, read [Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) for your
+    collateral and [List quote history](/hyperliquid/api-reference/makers/list-quote-history) for your quotes and
+    how they ended. If the maker wallet is your Totalis app account's, [/mm](https://app.totalis.trade/mm) shows
+    the same in the app.
+  </Step>
+  <Step title="Stop it safely">
+    Press Ctrl-C. The bot calls `maker.close()`, which cancels your open quotes and closes the stream. There is no
+    cancel-on-disconnect: a bot that dies without cancelling leaves its quotes up until its first
+    [missed confirm](/hyperliquid/guides/market-making#missed-confirms)
+    ([Shut down cleanly](/hyperliquid/bots#shut-down-cleanly)).
+  </Step>
+</Steps>
+
+## Next
+
+| To | Read |
+| --- | --- |
+| Price better than the starter bot | [Price entries](/hyperliquid/guides/market-making#price-entries) and [Hedge on Hyperliquid](/hyperliquid/guides/market-making#hedge-on-hyperliquid) |
+| Buy cash-outs | [Cash-outs](/hyperliquid/guides/market-making#cash-outs) |
+| Keep the controller key off the bot server | [Quote signer](/hyperliquid/agent-wallets#quote-signer-for-market-makers) |
+| Add or withdraw collateral | [Fund and withdraw](/hyperliquid/guides/market-making#fund-and-withdraw) and [Collateral](/hyperliquid/guides/collateral) |
+| Rotate the bot's key before it expires | [Manage keys](/hyperliquid/guides/market-making#manage-keys) |
+| Run it reliably | [Run a bot reliably](/hyperliquid/bots) |
+| Know the limits | [Limits and fees](/hyperliquid/limits-and-fees) |
