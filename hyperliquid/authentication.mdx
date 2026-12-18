@@ -5,8 +5,9 @@ description: 'Scoped API keys, the scopes each route needs, and the EIP-712 and 
 ---
 
 An API key authenticates a request. It cannot sign a trade. A trader accepts a quote with their wallet or
-[vault agent](/hyperliquid/build/partner-frontend#vault-agents). A maker confirms the fill with its
-[quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer).
+a vault agent. A maker confirms the fill with its quote signer. Both are
+[agent wallets](/hyperliquid/agent-wallets), the Totalis equivalent of Hyperliquid API wallets, so a bot never
+needs the key that can withdraw.
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/me \
@@ -24,7 +25,7 @@ curl https://hip4-api.totalis.trade/v1/me \
 
 ## Keys
 
-There is one kind of API key (`ttk_`). Each acts for one account, yours or a maker's, and holds only scopes that account can use.
+There is one kind of account API key (`ttk_`). Each acts for one account, yours or a maker's, and holds only scopes that account can use.
 
 | Account | Approved by | Signs trades | Reads |
 | --- | --- | --- | --- |
@@ -38,9 +39,9 @@ There is one kind of API key (`ttk_`). Each acts for one account, yours or a mak
 ## Create, rotate, revoke
 
 The account's wallet approves every API key. In the [Totalis app](https://app.totalis.trade/account/api-keys),
-under Account, then API keys:
+open the avatar menu, then **Settings**, then **API keys**:
 
-1. Enter a name, the [scopes](#scopes) and an expiry: 1, 7, 30 or 90 days, or Forever. Only your
+1. Enter a name, tick the [scopes](#scopes) and pick an expiry: 1, 7, 30 or 90 days, or Forever. Only your
    account's scopes are offered.
 2. Your wallet approves with a Sign-In with Ethereum message.
 3. Copy the key. It is shown once.
@@ -113,7 +114,7 @@ The SDK reads your open RFQs before subscribing. The `TAKER` preset alone doesn'
   signs (`TAKER_SCOPES`, `QUOTING_BOT_SCOPES` and `COLLATERAL_SCOPES` in the SDK).
 - A refused request is `400 INVALID_REQUEST`. `field_violations` names the entry, `/preset` or `/scopes/<i>`
   (under `/request` for a challenge), with the reason in the message.
-- Any active maker can issue both maker sets from its wallet session ([Manage keys](/hyperliquid/guides/market-making#manage-keys)).
+- Any active maker can issue both maker sets, and any subset of the maker scopes, with its controller's signature ([Manage keys](/hyperliquid/guides/market-making#manage-keys)). A monitor can take `vault:read` alone.
 
 ### Maker routes
 
@@ -125,28 +126,27 @@ The SDK reads your open RFQs before subscribing. The `TAKER` preset alone doesn'
 | [Create collateral reduction](/hyperliquid/api-reference/makers/create-collateral-reduction) | `vault:write` |
 | [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction) | `operations:submit` |
 
-- A maker key reads `/v1/me/positions`, `/v1/me/activity`, `/v1/me/operations` and its capital only with
-  `vault:read`. Totalis grants nothing else.
-- The app's maker position, exposure, performance and activity pages read `/v1/makers/{maker_id}/...` routes that
-  only the app's session can call. A maker key gets `403` on them.
+- A maker key reads `/v1/me/positions`, `/v1/me/activity`, `/v1/me/operations`, its capital and
+  [Get maker performance](/hyperliquid/api-reference/makers/get-maker-performance) with `vault:read`.
+- `GET /v1/makers/{maker_id}/activity` is for the app's session only. A maker key gets `403` there: read
+  `/v1/me/activity` instead.
 
 ## Wallet key
 
-For a hosted maker bot, [authorize a separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer).
-The controller approves API keys and withdraws collateral. The bot needs only the quoting API key and the
-quote signer. Check both addresses against `controller` and `signer` in
-[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital).
+A bot should not hold your wallet key. Give it an [agent wallet](/hyperliquid/agent-wallets) instead: a
+vault agent for trading, or a quote signer for a maker. You need the wallet key once, to authorize the agent.
 
 | Account | Where the wallet key is |
 | --- | --- |
-| Signs in with its own wallet | You already hold that wallet's private key. |
-| Created in the Totalis app | The wallet is embedded in the app. Export its key once in a browser: Account, then Private key, then **Export private key**. |
+| Signs in with its own wallet, in the app or on a partner's site | You already hold that wallet's private key. |
+| Created in the Totalis app with Google, email or X | The wallet is embedded in the app. Export its key in a browser: open the avatar menu, then the three dots beside your address, then **Export private key**. |
 
-For a personal account, check the wallet's address against `wallet` in `GET /v1/me`. A maker key cannot call `GET /v1/me`.
+Check the wallet's address against `wallet` in `GET /v1/me`, or against `controller` in
+[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) for a maker. A maker key cannot call `GET /v1/me`.
 
 <Warning>
-The exported key also signs withdrawals. Anyone who has it can withdraw everything the account holds.
-Keep only the balance your bot needs.
+The wallet key signs withdrawals. Anyone who has it can withdraw everything the account holds. Authorize an agent
+with it, then keep it off the bot's machine.
 </Warning>
 
 ## Who signs what
@@ -158,19 +158,19 @@ Keep only the balance your bot needs.
 | Confirm an entry quote | The maker's quote signer | `Quote` | `maker_signature` |
 | Confirm a sell-back | The backing maker's quote signer | `SellBack` | `maker_signature` |
 | Confirm a transfer | The buying maker's quote signer (`buyer`) | `CashoutTransfer` | `maker_signature` |
-| Set your wallet's approval for entries | Your wallet | USDC `Permit` | `POST /v1/me/wallet-approval` `signature`. An entry then draws any shortfall from it, with nothing added to the accept. |
+| Set your wallet's approval for entries | Your wallet | USDC `Permit`, with `spender` and `nonce` from [Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval) | `POST /v1/me/wallet-approval` `signature`. An entry then draws any shortfall from it, with nothing added to the accept. |
 | Bridge USDC from HyperCore into an entry | Your wallet | `HyperliquidTransaction:SendAsset` | None. Sent to Hyperliquid once the accept answers `ACCEPTED`, within the bridge window on [Limits](/hyperliquid/limits-and-fees#limits). |
 | Deposit | Your wallet | USDC `ReceiveWithAuthorization` | [Create deposit](/hyperliquid/api-reference/deposits/create-deposit) `authorization_signature` |
 | Withdraw: vault shortfall | Your wallet, or its vault agent | `Exit` | `vault_withdrawal.signature` |
 | Withdraw: payout | Your wallet | USDC `TransferWithAuthorization` | `payout_authorization.authorization_signature` |
 | Exit to HyperCore | Your wallet, or its vault agent | `Exit` | [Create HyperCore exit](/hyperliquid/api-reference/core-exits/create-hypercore-exit) `signature` |
-| Grant or revoke a vault agent | Your wallet | `AgentGrant` | `POST /v1/me/vault-agents` body (wallet session only) |
+| Grant or revoke a vault agent | Your wallet | `AgentGrant` | `POST /v1/me/vault-agents` body, from a session, never an API key ([Agent wallets](/hyperliquid/agent-wallets#vault-agent-for-trading)) |
 
 - Settling and claiming need no signature.
 - Send signatures as lowercase hex with `v` of 27 or 28.
 - Your wallet can sign as an EOA or with ERC-1271. A vault agent signs as an EOA.
 - A vault agent signs only the rows that name it. An agent's `Exit` only pays the account's own wallet or its
-  HyperCore spot balance ([Vault agents](/hyperliquid/build/partner-frontend#vault-agents)).
+  HyperCore spot balance ([Vault agents](/hyperliquid/agent-wallets#vault-agent-for-trading)).
 
 ## Domain
 
@@ -184,6 +184,7 @@ fees before each quote.
   "fee_bps": 100,
   "taker_fee_bps": 150,
   "min_entry_stake": "913705",
+  "eip712_version": "1",
   "usdc": {
     "address": "0xb88339cb7199b77e23db6e890353e22632ba630f",
     "eip712_domain": { "name": "USDC", "version": "2", "chain_id": "999", "verifying_contract": "0xb88339cb7199b77e23db6e890353e22632ba630f" }
@@ -193,8 +194,8 @@ fees before each quote.
 
 | Messages | EIP-712 domain |
 | --- | --- |
-| `Quote`, `TakerAccept`, `SellBack`, `CashoutTransfer`, `Exit`, `AgentGrant` | `{ name: "TotalisParlay", version: "1", chainId: chain_id, verifyingContract: vault_address }` |
-| `ReceiveWithAuthorization`, `TransferWithAuthorization` | `usdc.eip712_domain` |
+| `Quote`, `TakerAccept`, `SellBack`, `CashoutTransfer`, `Exit`, `AgentGrant` | `{ name: eip712_name, version: eip712_version, chainId: chain_id, verifyingContract: vault_address }`. When the deployment omits `eip712_name`, it is `"TotalisParlay"`. |
+| `Permit`, `ReceiveWithAuthorization`, `TransferWithAuthorization` | `usdc.eip712_domain` |
 | `HyperliquidTransaction:SendAsset`, the HyperCore bridge into an entry | `{ name: "HyperliquidSignTransaction", version: "1", chainId: chain_id, verifyingContract: "0x0000000000000000000000000000000000000000" }` |
 
 ## Types
@@ -207,6 +208,7 @@ SellBack(bytes32 ticketId,uint128 price,address owner,uint64 expiry,uint256 salt
 CashoutTransfer(bytes32 ticketId,uint128 price,address seller,address buyer,uint64 expiry,uint256 salt,bytes32 legState)
 Exit(address account,address to,uint128 amount,uint64 expiry,uint256 salt)
 AgentGrant(address account,address agent,uint64 validUntil,uint64 nonce)
+Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)
 ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)
 TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)
 HyperliquidTransaction:SendAsset(string hyperliquidChain,string destination,string sourceDex,string destinationDex,string token,string amount,string fromSubAccount,uint64 nonce)

@@ -385,6 +385,8 @@ def publish(spec: dict) -> dict:
             f"PAGES does not match the spec. Unplaced: {sorted(routes - set(pages))}. "
             f"Not in the spec: {sorted(set(pages) - routes)}"
         )
+    # The public reference names production only: other environments are not offered to integrators.
+    spec["servers"] = [server for server in spec.get("servers", []) if server["url"] == "https://hip4-api.totalis.trade"]
     spec["tags"] = [{"name": group, "description": description} for group, (description, _) in PAGES.items()]
     for key, operation in operations(spec):
         group, title, section = pages[key]
