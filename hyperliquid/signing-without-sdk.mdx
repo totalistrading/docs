@@ -1,0 +1,273 @@
+---
+title: 'Sign without the SDK'
+sidebarTitle: 'Sign without the SDK'
+icon: 'signature'
+description: 'Build and sign Totalis EIP-712 messages in Python or any language, with test vectors to check your code against.'
+---
+
+Every Totalis signature is standard EIP-712, so any library that signs typed data works: `eth_account` in
+Python, `ethers` or `viem` in JavaScript, `alloy` in Rust. You build the message from the terms the API gives
+you, sign it, and send the signature as a lowercase hex string. Check your code against the
+[test vectors](#test-vectors) before you sign anything real.
+
+## What a bot signs
+
+| Bot | Signs | From |
+| --- | --- | --- |
+| Taker | `TakerAccept` to accept an entry quote | The quote's `signing.entry` |
+| Taker | `SellBack` or `CashoutTransfer` (as `seller`) to accept a cash-out bid | The bid's `signing.sell_back` or `signing.transfer` |
+| Taker | `Exit` for a withdrawal's vault shortfall or an exit to HyperCore | The terms you choose |
+| Taker | `AgentGrant` once, with the wallet, to authorize a [vault agent](/hyperliquid/agent-wallets) | The terms you choose |
+| Maker | `Quote` to confirm an accepted entry quote | `entry` in `QUOTE_ACCEPTED` |
+| Maker | `SellBack`, or `CashoutTransfer` (as `buyer`), to confirm an accepted cash-out bid | `sell_back` or `transfer` in `QUOTE_ACCEPTED` |
+
+Who may sign each message, and the body field it goes in, is on
+[Authentication](/hyperliquid/authentication#who-signs-what). A vault agent signs the taker rows above except
+`AgentGrant`, with its own key in place of the wallet's.
+
+## Build the message
+
+<Steps>
+  <Step title="Read the domain">
+    Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment), no key needed. The domain of
+    every Totalis message is:
+
+    | Domain field | Value |
+    | --- | --- |
+    | `name` | `eip712_name`, or `"TotalisParlay"` when the deployment omits it |
+    | `version` | `eip712_version`: `"1"` |
+    | `chainId` | `chain_id` as a number: `999` |
+    | `verifyingContract` | `vault_address` |
+
+    The types on this page are for `eip712_version` `"1"`, the production vault. If Get deployment returns
+    another version, stop and use the [SDK](/hyperliquid/sdk/signing).
+  </Step>
+  <Step title="Copy the terms into the signed names">
+    Take every value from the terms the API gave you. Never compute `expiry` or `salt` yourself.
+
+    | API field | Signed field | Encode as |
+    | --- | --- | --- |
+    | `maker_id` | `makerId` | `uint64` |
+    | `legs[].outcome_id` | `legs[].outcomeId` | `uint32` |
+    | `legs[].side`: `YES`, `NO` | `legs[].side`: `0`, `1` | `uint8` |
+    | `stake`, `payout`, `price`, `amount` | `stake`, `payout`, `price`, `amount` | `uint128`, from the decimal string |
+    | `fee_bps`, `taker_fee_bps` | `feeBps`, `takerFeeBps` | `uint16` |
+    | `position_id` | `ticketId` | `bytes32` |
+    | `leg_state` | `legState` | `bytes32` |
+    | `expiry`, `salt` | `expiry`, `salt` | `uint64`, `uint256`, from the decimal string |
+
+    The full mapping is on [Authentication](/hyperliquid/authentication#api-names-and-signed-names), and the type
+    strings are under [Types](/hyperliquid/authentication#types).
+  </Step>
+  <Step title="Sign and send">
+    Sign the typed data with the account's wallet, or its vault agent. Send the 65-byte signature as lowercase
+    hex, `0x` then 130 hex digits, with `v` of `27` or `28`.
+  </Step>
+</Steps>
+
+## Python example
+
+A taker accepting the quote it was shown on an entry RFQ, with `eth_account` and `requests`. It assumes a funded
+account and an API key with the [taker scopes](/hyperliquid/authentication#scopes). Pass the wallet's key, or
+its vault agent's.
+
+```python
+import os, secrets, time
+
+import requests
+from eth_account import Account
+from eth_account.messages import encode_typed_data
+
+API = "https://hip4-api.totalis.trade"
+HEADERS = {"Authorization": f"Bearer {os.environ['TOTALIS_API_KEY']}"}
+
+DOMAIN_FIELDS = [
+    {"name": "name", "type": "string"},
+    {"name": "version", "type": "string"},
+    {"name": "chainId", "type": "uint256"},
+    {"name": "verifyingContract", "type": "address"},
+]
+LEG = [{"name": "outcomeId", "type": "uint32"}, {"name": "side", "type": "uint8"}]
+TAKER_ACCEPT = [
+    {"name": "makerId", "type": "uint64"},
+    {"name": "legs", "type": "Leg[]"},
+    {"name": "stake", "type": "uint128"},
+    {"name": "payout", "type": "uint128"},
+    {"name": "feeBps", "type": "uint16"},
+    {"name": "takerFeeBps", "type": "uint16"},
+    {"name": "taker", "type": "address"},
+    {"name": "expiry", "type": "uint64"},
+    {"name": "salt", "type": "uint256"},
+]
+
+
+def vault_domain(deployment):
+    if deployment.get("eip712_version", "1") != "1":
+        raise ValueError("this example signs eip712_version 1 only")
+    return {
+        "name": deployment.get("eip712_name", "TotalisParlay"),
+        "version": "1",
+        "chainId": int(deployment["chain_id"]),
+        "verifyingContract": deployment["vault_address"],
+    }
+
+
+def sign_taker_accept(deployment, entry, key):
+    """Sign a quote's `signing.entry` terms as TakerAccept. Returns lowercase hex, v = 27 or 28."""
+    message = {
+        "makerId": int(entry["maker_id"]),
+        "legs": [{"outcomeId": int(leg["outcome_id"]), "side": 0 if leg["side"] == "YES" else 1}
+                 for leg in entry["legs"]],  # keep the quote's order
+        "stake": int(entry["stake"]),
+        "payout": int(entry["payout"]),
+        "feeBps": entry["fee_bps"],
+        "takerFeeBps": entry["taker_fee_bps"],
+        "taker": entry["taker"],
+        "expiry": int(entry["expiry"]),  # from the quote, never your own
+        "salt": int(entry["salt"]),
+    }
+    typed = {
+        "types": {"EIP712Domain": DOMAIN_FIELDS, "TakerAccept": TAKER_ACCEPT, "Leg": LEG},
+        "primaryType": "TakerAccept",
+        "domain": vault_domain(deployment),
+        "message": message,
+    }
+    signature = Account.sign_message(encode_typed_data(full_message=typed), key).signature.hex()
+    return (signature if signature.startswith("0x") else "0x" + signature).lower()
+
+
+def uuid7():
+    """A lowercase UUIDv7 for the Idempotency-Key header."""
+    value = (int(time.time() * 1000) << 80) | (0x7 << 76) | (secrets.randbits(12) << 64) | (0b10 << 62) | secrets.randbits(62)
+    text = f"{value:032x}"
+    return f"{text[:8]}-{text[8:12]}-{text[12:16]}-{text[16:20]}-{text[20:]}"
+
+
+def accept_best_quote(rfq_id, key, idempotency_key):
+    """Make idempotency_key with uuid7() and save it first: resend it unchanged after a lost response."""
+    deployment = requests.get(f"{API}/v1/deployment", timeout=10).json()
+    quotes = requests.get(f"{API}/v1/rfqs/{rfq_id}/quotes", headers=HEADERS, timeout=10).json()["quotes"]
+    quote = next(q for q in quotes if q["kind"] == "ENTRY")  # a taker is shown the best quote only
+    signature = sign_taker_accept(deployment, quote["signing"]["entry"], key)
+    response = requests.post(
+        f"{API}/v1/quotes/{quote['quote_id']}/accept",
+        headers={**HEADERS, "Idempotency-Key": idempotency_key},
+        json={"taker_signature": signature},
+        timeout=10,
+    )
+    return response.json()  # {"status": "ACCEPTED" | "FILLED" | "FAILED" | "DECLINED" | "TIMED_OUT" | "CANCELLED", "acceptance_id", ...}
+```
+
+`ACCEPTED` means the trade is queued, not yet on chain. Follow its operation to the end
+([Trading](/hyperliquid/guides/trading)). Before a retry after a lost response, read
+[Get acceptance](/hyperliquid/api-reference/quotes/get-acceptance) and resend under the same
+`Idempotency-Key`.
+
+## Test vectors
+
+Every vector below signs with this test key. Never fund it.
+
+| | |
+| --- | --- |
+| Private key | `0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef` |
+| Address | `0xfcad0b19bb29d4674531d6f115237e16afce377c` |
+| Domain | `{ name: "TotalisParlay", version: "1", chainId: 999, verifyingContract: "0xf1461f93a1c20dea830153cb66222e98c87e8402" }` |
+
+Your digest must match before your signature can. `eth_account`, `viem` and the SDK produce these values byte for
+byte.
+
+<AccordionGroup>
+  <Accordion title="TakerAccept">
+    The quote's `signing.entry`:
+
+    ```json
+    {
+      "maker_id": "2",
+      "legs": [{ "outcome_id": "1209", "side": "YES" }, { "outcome_id": "1215", "side": "NO" }],
+      "stake": "25000000",
+      "payout": "98500000",
+      "fee_bps": 100,
+      "taker_fee_bps": 150,
+      "taker": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "expiry": "1797627475",
+      "salt": "48151623429108"
+    }
+    ```
+
+    | | |
+    | --- | --- |
+    | Digest | `0x56cffe99e0e8f06986b8ca033471f5b6d6660760cd610d67782aaa1da2b2bb3b` |
+    | Signature | `0xa79ccf44dfe1e8b7b777e6dfd015ee7d44eb5f4363558a6a43ab2f9ae94c7a8f07a25852d40bab9e3b3a4e16725d0c9eb9027611f8776efc9c573a04534ff42d1c` |
+  </Accordion>
+  <Accordion title="SellBack">
+    The bid's `signing.sell_back`:
+
+    ```json
+    {
+      "position_id": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+      "price": "40000000",
+      "owner": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "expiry": "1797627475",
+      "salt": "77002115",
+      "leg_state": "0x1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c"
+    }
+    ```
+
+    | | |
+    | --- | --- |
+    | Digest | `0x8c71804df48a2fd74d02a9abab7750252b8d0ec31dd154494adcbe7f538446af` |
+    | Signature | `0x8143411c67624f89b9cd86c17139a8d432292c7a8981ce887f93732916a38add2ac42a235b21b5af1b4ecb4d0502e40e9b5766f4a723d6e2963469054d6fd3111b` |
+  </Accordion>
+  <Accordion title="Exit">
+    An `Exit` of 10 USDC from the vault back to the account's own wallet:
+
+    ```json
+    {
+      "account": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "to": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "amount": "10000000",
+      "expiry": "1797627475",
+      "salt": "90210"
+    }
+    ```
+
+    | | |
+    | --- | --- |
+    | Digest | `0x4fa46c2a196c94ef31c4a2b92d48a040bd20b1633840e0b95c80447344ea65d0` |
+    | Signature | `0x2af024996772ca889390f56bfde5d98e944d293c69128bbc176449d7a4e7bf873c85ade4ebdb3c0460444d12720383adb08332b6bd2fa33db4eea886587ca0e71c` |
+  </Accordion>
+  <Accordion title="AgentGrant">
+    The account's wallet granting `0x2222...2222` as a vault agent:
+
+    ```json
+    {
+      "account": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "agent": "0x2222222222222222222222222222222222222222",
+      "validUntil": "1805403475",
+      "nonce": "1797627475"
+    }
+    ```
+
+    | | |
+    | --- | --- |
+    | Digest | `0xd53b0402d1d8e65646b4841d700a7d4a3acb7d11dd439712a0a49f9e988a8b7a` |
+    | Signature | `0xce640ed7a2430a4a35d3f45f64c20fc3e16cb35a44b3a3251d4b9d25c2f5056e66ff6ab4e5eb49843b0dbc530a3c38949b6ef01cd1a5d237dca4d3e179bf151f1b` |
+  </Accordion>
+</AccordionGroup>
+
+## Pitfalls
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `422 INVALID_SIGNATURE` on every message | Wrong domain | Take `name`, `version`, `chainId` and `verifyingContract` from Get deployment. `chainId` is a number, `999`. |
+| `422 INVALID_SIGNATURE` on an accept only | You changed or invented a value | Sign the terms exactly as the quote lists them, and accept that quote's `quote_id`. The venue renews a quote's `expiry` and `salt`, and with them its `quote_id`: after a `409 QUOTE_EXPIRED` or `QUOTE_REPLACED`, read the quotes again and sign the new terms. |
+| Digest differs from a vector by the legs | Legs reordered, or `side` sent as text | Keep the legs in the order the terms list them. Encode `side` as `0` for `YES` and `1` for `NO`. |
+| Digest differs from a vector by the `Leg[]` array | The array hashed as packed values | Each leg is its own struct: hash each `Leg`, then hash the concatenated leg hashes. EIP-712 libraries do this when `Leg` is declared as a type. |
+| Digest differs on an amount | Amount hashed as a string, or as USDC | Amounts are integers in atomic units: `"25000000"` is 25 USDC and encodes as the number `25000000`. |
+| The signature field is refused as invalid | Uppercase hex, or no `0x` | Send lowercase hex with `0x`. |
+| Your library returns `v` as `0` or `1` | Raw ECDSA recovery IDs | The vault checks signatures on HyperEVM with `v` of `27` or `28` only. Add 27 to the last byte. |
+| `422 WRONG_AUTHORITY` | Signed by a key the account has not authorized | Sign with the account's wallet, or a vault agent whose grant outlasts the message's `expiry` ([Agent wallets](/hyperliquid/agent-wallets)). |
+| Entry `quote_id` doesn't match your digest | Expected | An entry's `quote_id` is the digest of the maker's `Quote`. You sign `TakerAccept`: the same fields under another type name, so another digest. A cash-out's `quote_id` is the digest you sign. |
+
+Signature windows, such as how far ahead an `Exit` `expiry` may be, are on
+[Limits and fees](/hyperliquid/limits-and-fees#signing-windows).
