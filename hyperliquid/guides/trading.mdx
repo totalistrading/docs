@@ -71,9 +71,8 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
 }
 ```
 
-- Best means the highest payout (for a cash-out, the highest price). At the same cash-out price, a sell-back
-  ranks before a transfer, even if the transfer came first. Otherwise the earlier quote wins a tie. A maker that keeps
-  refusing entry accepts ranks after every other maker.
+- For entry, the highest payout wins. The earlier quote wins a tie. A maker that keeps
+  refusing entry accepts ranks after every other maker. For a [cash-out](#cash-out), choose how to rank bids when you open the RFQ.
 - The first quote waits a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)), so it
   is already the best of what came in.
 - You see one quote at a time, never the other makers' quotes. Every listed quote can be accepted.
@@ -158,22 +157,37 @@ curl https://hip4-api.totalis.trade/v1/me/positions/$QUOTE_ID \
 ## Cash out
 
 [Cash out position](/hyperliquid/api-reference/positions/cash-out-position) opens a cash-out RFQ on an
-`OPEN` position you own. The body is an empty JSON object, `{}`.
+`OPEN` position you own. Choose the offer your app can take:
+
+| Request body | The one bid you see |
+| --- | --- |
+| `{"offer":"BEST_NET"}` | The bid that pays you the most after fees |
+| `{"offer":"SELL_BACK_ONLY"}` | Only a bid from the maker that backs your position |
+| `{}` or no body | The highest gross price |
+
+Ties favor a sell-back, then the earliest bid. Filtering out transfers after you receive a bid can leave
+you with no offer. If you only sign sell-backs, request `SELL_BACK_ONLY`.
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/me/positions/$POSITION_ID/cashout \
   -H "Authorization: Bearer $TOTALIS_API_KEY" \
   -H "Idempotency-Key: 01a0df58-a825-7f0e-9d2c-3b4a59687701" \
   -H "Content-Type: application/json" \
-  -d '{}'
+  -d '{"offer":"BEST_NET"}'
 ```
 
 ```json
-{ "rfq_id": "01a0df58-a825-7f0e-9d2c-3b4a5968778f" }
+{
+  "rfq_id": "01a0df58-a825-7f0e-9d2c-3b4a5968778f",
+  "cashout": { "net_stake": "99000000", "fee_bps": 100 }
+}
 ```
 
-Bids arrive as `QUOTE_CREATED`. Any eligible maker can bid, and you see the best one. `price` is what the maker
-pays you. `kind` says who buys:
+When you specify `offer`, the response includes `cashout`. With the terms above, a 200 USDC sell-back pays
+198.99 USDC after fees. A 199.50 USDC transfer pays more, so `BEST_NET` shows the transfer.
+To retry, send the same body and idempotency key.
+
+Bids arrive as `QUOTE_CREATED`. `price` is the gross bid. `kind` says who buys:
 
 | `kind` | Buyer | Sign | Fee |
 | --- | --- | --- | --- |
@@ -214,7 +228,7 @@ that backs the position get `POSITION_TRANSFERRED`. The proceeds land in your va
   ([Limits and fees](/hyperliquid/limits-and-fees)).
 - A transfer pays all of `price`. `cashout_fee` is `0`.
 
-The SDK's `netCashout(bid, position)` computes it from the bid and the `position` of
+The SDK's `netCashout(bid, cashout)` computes your proceeds. You can also pass the `position` from
 [Get position](/hyperliquid/api-reference/positions/get-position).
 
 ## Settlement

@@ -142,25 +142,27 @@ const sale = await totalis.cashOut({ positionId });
 if (sale.operationId) await totalis.waitForOperation(sale.operationId);
 ```
 
-`cashOut` picks a bid with `bestBid()` (the highest gross price; a sell-back before a transfer at the same price), has
-the owner or its [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) sign it, and sends the accept. A
+`cashOut` requests the bid that pays the owner most after fees. The owner or its
+[vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) signs it, then the SDK sends the accept. A
 bid is a `SellBackQuote` from the maker that backs the position or a `TransferQuote` from another maker
-(`CashoutBid` is either). `cashOut` signs either kind. After a transfer, a retry takes only another transfer.
+(`CashoutBid` is either). If your app signs only sell-backs, pass `offer: "SELL_BACK_ONLY"`.
 
 | Option | Default | Does |
 | --- | --- | --- |
 | `positionId` | | The position to sell |
-| `maxAttempts` | 4 | The most accepts sent. If the bid was just replaced, it takes the next one at no lower a price. |
+| `offer` | `"BEST_NET"` | Ask for the highest proceeds after fees or use `"SELL_BACK_ONLY"` to ask only the backing maker. |
+| `maxAttempts` | 4 | The most accepts sent. If the venue says the bid expired or was replaced, the next bid must pay at least as much after fees as the first, even if the buyer changes. |
 | `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable bid. With no first bid in time, the RFQ is cancelled and the call throws a `TimeoutError`. |
-| `choose`, `collectMs` | `bestBid()`, 1,000 | As for `openPosition`. `bestBid(minPrice)` takes only bids paying at least `minPrice`. |
+| `choose`, `collectMs` | `bestNetBid(cashout)`, 1,000 | As for `openPosition`. `bestNetBid(position, minProceeds)` sets a minimum after fees. `bestBid(minPrice)` sets a gross minimum. Both take `bigint` in atomic USDC. |
 | `onSigned` | | Awaited with the signed record before it is sent. Persist it to [recover](/hyperliquid/sdk/resume-and-retry#entry-and-cash-out). |
 | `signal` | | An `AbortSignal` that stops the call |
 
 A decline or a timeout after the first bid ends it, and `status` reads as for `openPosition`. No first bid in time throws a `TimeoutError`. `ACCEPTED` queues the sale as `operationId`.
 
-A sell-back pays the profit fee and a transfer does not, so the highest gross price is not always the most the
-owner keeps. To take the most after fees, pass your own `choose` that ranks bids by
-[`netCashout`](#watch-quotes-yourself).
+The venue shows one bid at a time. `choose` can reject it but cannot recover a hidden bid.
+For a [cash-out RFQ you open yourself](/hyperliquid/guides/trading#cash-out), pass the response's `cashout`
+to the [UI adapter](/hyperliquid/sdk/streams#ui-adapter) for net ranking:
+`createUiAdapter(totalis).watchQuotes(rfqId, listener, cashout)`. Without `cashout`, the adapter compares gross prices.
 
 ## Withdraw
 
@@ -371,10 +373,11 @@ or the venue's time is unknown. A quote stays takeable while it is listed, so sh
 | On a quote | Is |
 | --- | --- |
 | `payout` | What to show on an entry quote, in atomic USDC |
-| `price` | What to show on a cash-out bid, in atomic USDC |
+| `price` | The gross cash-out bid in atomic USDC. Show the owner `netCashout` instead. |
 | `signing.entry`, `signing.sell_back`, `signing.transfer` | The terms the wallet signs for an entry or a bid. The SDK signs them for you. |
 | `netPayout(quote)` | What an entry quote pays after the profit fee |
-| `netCashout(bid, position)` | What a cash-out bid leaves the owner after the profit fee: all of a transfer's `price`. Takes the bid and the `position` of the position read ([Get position](/hyperliquid/api-reference/positions/get-position)), for its `net_stake` and `fee_bps`. `null` for a sell-back while `net_stake` is unknown. |
+| `netCashout(bid, position)` | What the owner receives after fees. Pass the RFQ's `cashout` or the [position](/hyperliquid/api-reference/positions/get-position). A sell-back returns `null` while `net_stake` is unknown. |
+| `bestNetBid(position, minProceeds?)` | A chooser that compares these amounts and skips bids below the minimum. |
 
 ```ts
 import { netCashout, unwrap, type CashoutBid } from "@totalis/hip4-client";
