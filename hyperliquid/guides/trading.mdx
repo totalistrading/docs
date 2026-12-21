@@ -72,7 +72,7 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
 ```
 
 - For entry, the highest payout wins. The earlier quote wins a tie. A maker that keeps
-  refusing entry accepts ranks after every other maker. For a [cash-out](#cash-out), choose how to rank bids when you open the RFQ.
+  refusing entry accepts ranks after every other maker. For a [cash-out](#cash-out), you see the bid that pays the most after fees.
 - The first quote waits a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)), so it
   is already the best of what came in.
 - You see one quote at a time, never the other makers' quotes. Every listed quote can be accepted.
@@ -157,23 +157,16 @@ curl https://hip4-api.totalis.trade/v1/me/positions/$QUOTE_ID \
 ## Cash out
 
 [Cash out position](/hyperliquid/api-reference/positions/cash-out-position) opens a cash-out RFQ on an
-`OPEN` position you own. Choose the offer your app can take:
-
-| Request body | The one bid you see |
-| --- | --- |
-| `{"offer":"BEST_NET"}` | The bid that pays you the most after fees |
-| `{"offer":"SELL_BACK_ONLY"}` | Only a bid from the maker that backs your position |
-| `{}` or no body | The highest gross price |
-
-Ties favor a sell-back, then the earliest bid. Filtering out transfers after you receive a bid can leave
-you with no offer. If you only sign sell-backs, request `SELL_BACK_ONLY`.
+`OPEN` position you own. Send no body or an empty JSON object. You see one bid at a time.
+Ties after fees favor a sell-back, then the earliest bid. Handle both kinds of bids.
+If you ignore transfers, you can miss the only offer you receive.
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/me/positions/$POSITION_ID/cashout \
   -H "Authorization: Bearer $TOTALIS_API_KEY" \
   -H "Idempotency-Key: 01a0df58-a825-7f0e-9d2c-3b4a59687701" \
   -H "Content-Type: application/json" \
-  -d '{"offer":"BEST_NET"}'
+  -d '{}'
 ```
 
 ```json
@@ -183,9 +176,9 @@ curl https://hip4-api.totalis.trade/v1/me/positions/$POSITION_ID/cashout \
 }
 ```
 
-When you specify `offer`, the response includes `cashout`. With the terms above, a 200 USDC sell-back pays
-198.99 USDC after fees. A 199.50 USDC transfer pays more, so `BEST_NET` shows the transfer.
-To retry, send the same body and idempotency key.
+With the `cashout` terms above, a 200 USDC sell-back pays 198.99 USDC after fees.
+A 199.50 USDC transfer pays more, so you see the transfer.
+To retry, send the same idempotency key for the same position.
 
 Bids arrive as `QUOTE_CREATED`. `price` is the gross bid. `kind` says who buys:
 

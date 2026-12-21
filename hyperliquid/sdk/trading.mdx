@@ -142,15 +142,14 @@ const sale = await totalis.cashOut({ positionId });
 if (sale.operationId) await totalis.waitForOperation(sale.operationId);
 ```
 
-`cashOut` requests the bid that pays the owner most after fees. The owner or its
+`cashOut` picks the bid that pays the owner most after fees. The owner or its
 [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) signs it, then the SDK sends the accept. A
 bid is a `SellBackQuote` from the maker that backs the position or a `TransferQuote` from another maker
-(`CashoutBid` is either). If your app signs only sell-backs, pass `offer: "SELL_BACK_ONLY"`.
+(`CashoutBid` is either). `cashOut` signs either kind.
 
 | Option | Default | Does |
 | --- | --- | --- |
 | `positionId` | | The position to sell |
-| `offer` | `"BEST_NET"` | Ask for the highest proceeds after fees or use `"SELL_BACK_ONLY"` to ask only the backing maker. |
 | `maxAttempts` | 4 | The most accepts sent. If the venue says the bid expired or was replaced, the next bid must pay at least as much after fees as the first, even if the buyer changes. |
 | `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable bid. With no first bid in time, the RFQ is cancelled and the call throws a `TimeoutError`. |
 | `choose`, `collectMs` | `bestNetBid(cashout)`, 1,000 | As for `openPosition`. `bestNetBid(position, minProceeds)` sets a minimum after fees. `bestBid(minPrice)` sets a gross minimum. Both take `bigint` in atomic USDC. |
@@ -160,6 +159,9 @@ bid is a `SellBackQuote` from the maker that backs the position or a `TransferQu
 A decline or a timeout after the first bid ends it, and `status` reads as for `openPosition`. No first bid in time throws a `TimeoutError`. `ACCEPTED` queues the sale as `operationId`.
 
 The venue shows one bid at a time. `choose` can reject it but cannot recover a hidden bid.
+`bestBid(minPrice)` can time out when the visible bid falls below your gross minimum,
+even if a hidden bid meets it. Use `bestNetBid(position, minProceeds)` to set a minimum on what you receive.
+
 For a [cash-out RFQ you open yourself](/hyperliquid/guides/trading#cash-out), pass the response's `cashout`
 to the [UI adapter](/hyperliquid/sdk/streams#ui-adapter) for net ranking:
 `createUiAdapter(totalis).watchQuotes(rfqId, listener, cashout)`. Without `cashout`, the adapter compares gross prices.
