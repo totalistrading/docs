@@ -5,40 +5,63 @@ description: 'Vault v2 replaces vault v1.1 on December 23, 2026 at 04:00 UTC. Op
 ---
 
 Totalis switches to vault v2 on **December 23, 2026 at 04:00 UTC**. From then on, every new RFQ trades on v2.
-The 24-hour switch window ends on **December 24, 2026 at 04:00 UTC**.
 Your positions on v1.1 still settle and pay out on v1.1.
 
 | | Vault v1.1 (now) | Vault v2 |
 | --- | --- | --- |
-| Address | `0xF1461f93a1c20Dea830153Cb66222e98C87E8402` | After the switch, read `vault_address` from [GET /v1/deployment](/hyperliquid/api-reference/deployment/get-deployment) on mainnet. |
+| Address | `0xF1461f93a1c20Dea830153Cb66222e98C87E8402` | `0x8A7d513a2d19DB18D6ff937D8e852132059Eb2C2` |
+| SDK | Any supported release | `@totalis/hip4-client` 0.215.0 or later |
+| Markets | HIP-4 | HIP-4 |
 | Audit | [Zenith](/audit-reports) | V2 report pending publication. See [Audit reports](/audit-reports). |
 
 ## Before the switch
 
-1. Update the SDK to `@totalis/hip4-client` 0.203.0 or later. If you sign without the SDK, switch quote and
+Keep your v1.1 bot running while you prepare.
+
+1. Update `@totalis/hip4-client` to 0.215.0 or later. Earlier releases refuse to sign on mainnet v2. If your bot
+   quotes and confirms in separate processes, update both together. If you sign without the SDK, switch quote and
    confirm signing to the SDK: v2 signs different types.
-2. Save the response of [Get deployment](/hyperliquid/api-reference/deployment/get-deployment). You use it to
-   withdraw from v1.1 later.
-3. Have USDC and HYPE on HyperEVM for your v2 maker. Collateral backing open v1.1 positions stays locked until
-   they settle.
+2. Save your v1.1 `maker_id` and the mainnet [Get deployment](/hyperliquid/api-reference/deployment/get-deployment)
+   response together. You need both to withdraw from v1.1 later.
+3. Open and fund your v2 maker on-chain. You can do this today and reuse your controller wallet. You need USDC and
+   HYPE on HyperEVM. Collateral backing open v1.1 positions stays locked until they settle.
+
+```js
+import { controllerTransactions, openMakerVaultTransaction } from '@totalis/hip4-client/maker';
+
+const v2 = { ...deployment, vault_address: '0x8A7d513a2d19DB18D6ff937D8e852132059Eb2C2' };
+
+// Sent by the controller. Leave out quoteSigner to sign quotes with the same wallet.
+await wallet.send(openMakerVaultTransaction(v2, controller, quoteSigner));
+
+// makerId is makerOf(controller) on the v2 vault. Maker numbers start over on each vault.
+const maker = controllerTransactions(v2, makerId, controller);
+await wallet.send(maker.approveUsdc('1000000000')); // 1,000 USDC
+await wallet.send(maker.deposit('1000000000'));
+```
+
+`deployment` is the response of [Get deployment](/hyperliquid/api-reference/deployment/get-deployment), and
+`wallet.send` is your own function that signs and sends a transaction. You can withdraw the deposit at any time with
+`maker.withdraw(amount, to)`.
 
 ## At the switch
 
-Wait until `GET /v1/deployment` on mainnet returns a `vault_address` different from the v1.1 address above. Then follow these steps.
+Wait until `GET /v1/deployment` returns `eip712_version` `"2"` and the v2 `vault_address`. Registration and API
+keys for v2 work only from then on.
 
 1. Stop your v1.1 bot.
-2. Open a maker on v2 and wait until it is `READY` ([Set up](/hyperliquid/guides/market-making#set-up)). It gets
-   a new `maker_id`. Your current controller wallet works.
-3. Issue new API keys for the new `maker_id`. Keys for your v1.1 maker don't work on v2.
-4. Approve and deposit USDC into the v2 maker vault.
-5. Restart your bot with the new key. Build fresh clients so they read the v2 deployment.
-
-No other bot changes are needed if you use the SDK.
+2. Register your v2 maker and wait until it is `READY` ([Set up](/hyperliquid/guides/market-making#set-up)). If you
+   didn't open and fund it earlier, do that first.
+3. Issue new API keys for the v2 maker. Keys for your v1.1 maker don't work on v2.
+4. Start your bot with fresh clients and the v2 key. Share a separate v2 quote store between quoting and
+   confirmation. Price entries from `rfq.net_stake` and pass the full RFQ to `maker.quote` so the SDK can
+   check the settlement terms.
 
 ## After the switch
 
-You can't quote, buy back or reduce collateral on v1.1. As your v1.1 positions settle, withdraw the freed
-collateral from your controller: `controllerTransactions(savedDeployment, makerId, controller).withdraw(amount, to)`,
+The Totalis API stops accepting v1.1 quotes, buybacks and collateral reductions. As your v1.1 positions
+settle, withdraw the freed collateral using your saved v1.1 details. Send the transaction built by
+`controllerTransactions(v1Deployment, v1MakerId, controller).withdraw(amount, to)` from the controller,
 or call `withdrawMaker` on the v1.1 address ([Move maker funds](/hyperliquid/guides/collateral#move-maker-funds)).
 
 Questions: ask in Discord or email [founders@totalis.trade](mailto:founders@totalis.trade).
