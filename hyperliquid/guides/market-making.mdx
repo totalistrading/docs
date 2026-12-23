@@ -48,7 +48,7 @@ one wallet can do both jobs.
 
 ## Endpoints
 
-Use your V2 quoting key for the authenticated requests below.
+Use your V2 quoting key for authenticated requests except reductions, which need a collateral key.
 
 | Step | Endpoint or event |
 | --- | --- |
@@ -66,6 +66,7 @@ Use your V2 quoting key for the authenticated requests below.
 | Read the positions you back | [`GET /v1/me/positions`](/hyperliquid/api-reference/positions/list-positions) |
 | Read your fills and settlements | [`GET /v1/me/activity`](/hyperliquid/api-reference/account/list-activity) |
 | Read your quotes and their outcomes | [`GET /v1/makers/{maker_id}/quote-history`](/hyperliquid/api-reference/makers/list-quote-history) |
+| Lower your collateral | [`POST /v1/makers/{maker_id}/collateral-reductions`](/hyperliquid/guides/collateral#reduce-collateral) |
 
 [/mm](https://app.totalis.trade/mm) shows your maker's onboarding state, balances, keys, positions, quotes and
 performance. Use the [SDK](/hyperliquid/sdk/making) or API to trade and manage the maker.
@@ -83,6 +84,7 @@ controller. By default it also signs fills.
 | Controller | Signs in, approves maker API keys, sets the quote signer and withdraws maker collateral |
 | Quote signer | Signs each fill when the bot confirms an accepted quote |
 | Quoting API key (`ttk_`) | Authenticates maker reads, quotes, cancels and confirms. It cannot sign a fill. |
+| Collateral API key (`ttk_`, optional) | Requests reductions and submits signed transactions |
 
 - **One wallet:** start with a [Totalis app account](#in-a-browser-once) or
   [a wallet your server holds](#a-wallet-your-server-holds).
@@ -193,7 +195,7 @@ The wallet key controls your maker's funds. Anyone who has it can withdraw them.
 ### Headless
 
 For the one-wallet setup, fund your wallet (step 2). Then `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) runs
-the rest: it signs in, opens and admits your maker, issues the quoting key, makes the first
+the rest: it signs in, opens and admits your maker, issues only the quoting key, makes the first
 deposit and starts a bot. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Rerun it with that set
 to resume. Each step skips what is done, and it deposits only while the maker vault is empty.
 
@@ -255,8 +257,8 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     ```
   </Step>
   <Step title="Create your keys">
-    Issue the quoting bot's key, approved by your wallet's signature. Its scopes cannot move vault money.
-    The secret is shown once.
+    Sign with the controller. Save each secret when you issue it. For `reduceCollateral()`,
+    [issue a separate key](/hyperliquid/sdk/making#issue-the-maker%E2%80%99s-keys) and keep it off the quoting bot.
 
     ```ts
     import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
@@ -591,8 +593,9 @@ your maker key. `settlement_kind` and each leg's result are on [Trading](/hyperl
 
 ## Collateral
 
-Each fill locks `payout - net_stake`. Collateral reductions are off. Size quotes from the current
-`MAKER_QUOTE` amount in [maker capital](/hyperliquid/guides/collateral#your-capital).
+Each fill locks `payout - net_stake`. A [reduction](/hyperliquid/guides/collateral#what-a-reduction-nets)
+can free USDC when you back both sides of one outcome. Size quotes from `MAKER_QUOTE` in
+[maker capital](/hyperliquid/guides/collateral#your-capital).
 
 ## Fund and withdraw
 
@@ -603,6 +606,7 @@ Use `await maker.controller()` with a maker API key, or `controllerTransactions(
 | --- | --- | --- |
 | Deposit | `approveUsdc(amount)`, then `deposit(amount)` | `vault_gross` grows ([Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)). |
 | Withdraw | `withdraw(amount, to)` | USDC goes to `to` in the same transaction. Ask for at most the `MAKER_WITHDRAW` action in your capital. |
+| Reduce collateral | `maker.reduceCollateral({ signTransaction })` with the collateral key | [Check your capital](/hyperliquid/guides/collateral#reduce-collateral) after it lands. |
 
 [Move maker funds](/hyperliquid/guides/collateral#move-maker-funds) has every vault call and its reverts.
 
@@ -752,13 +756,13 @@ a state you can't act on ([Compatibility](/hyperliquid/api-reference/introductio
 
 <CardGroup cols={2}>
   <Card title="Maker collateral" icon="vault" href="/hyperliquid/guides/collateral">
-    Size quotes and withdraw free collateral.
+    Size quotes, reduce collateral and withdraw free USDC.
   </Card>
   <Card title="Real time" icon="tower-broadcast" href="/hyperliquid/guides/realtime">
     Hold the maker channel and resume it without missing a fill.
   </Card>
   <Card title="TypeScript SDK" icon="code" href="/hyperliquid/sdk/making">
-    Quote and confirm with `createMaker`.
+    Quote, confirm and reduce collateral with `createMaker`.
   </Card>
   <Card title="Errors" icon="triangle-exclamation" href="/hyperliquid/errors#codes">
     Every code, and which to retry.
