@@ -119,7 +119,7 @@ do not recognise.
 | --- | --- |
 | `position_id`, `legs` | The position and its legs |
 | `owner` | The wallet it settled for |
-| `settlement_kind` | `WIN`, `LOSS`, `PARTIAL` or `EARLY_LOST`. Treat any other value as new: store the event and read the position. |
+| `settlement_kind` | `WIN`, `LOSS`, `PARTIAL`, `EARLY_LOST` or `REFUNDED`. Store unknown events for review. A partner server key cannot read a user's private position. |
 | `stake`, `payout` | As on a fill |
 | `settled_amount` | What the position settled for, gross |
 | `credited` | What settlement paid into the owner's vault balance at once |
@@ -135,7 +135,11 @@ settles:
 | --- | --- | --- |
 | `WIN` | The stake | `settled_amount - stake`, paid by a later claim (`position.claimed`) less `claim_fee` |
 | `PARTIAL` | `settled_amount` | `0`: nothing to claim |
+| `REFUNDED` | `settled_amount`, up to the net stake and capped by the remaining payout | `0`. `claim_fee` is also `0`. |
 | `LOSS`, `EARLY_LOST` | `0` | `0` |
+
+For a [V2 refund](/hyperliquid/guides/trading#settlement), record `credited` once on `position.settled`.
+There is no later claim or refund fee fill. The entry fee stands.
 
 ### Balance
 
@@ -166,7 +170,7 @@ the shape [`GET /v1/me/account-value`](/hyperliquid/api-reference/account/get-ac
 | `block_number` | The block every amount was read at |
 | `wallet_usdc` | USDC in the wallet |
 | `vault_cash` | The account's cash in the vault |
-| `run_off_cash` | Its cash in vaults running off |
+| `run_off_cash` | Earlier vault cash. Include it once in account value and exclude it from spendable Cash. |
 | `open_positions`, `open_cost` | Its open positions and what they cost |
 | `claimable_profit` | Profit its settled wins can still claim, net of the claim fee |
 

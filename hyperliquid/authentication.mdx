@@ -88,8 +88,8 @@ Issue a key with a `preset` or a `scopes` list, not both:
 | Maker | The maker | `preset: "MAKER"` | `rfq:read`, `quote:read`, `quote:write`, `replay:read`, `vault:read` |
 | Maker collateral | The maker | `scopes`, listed | `vault:read`, `vault:write`, `operations:submit` |
 
-For `createTotalis`, [add `rfq:read` to the taker scopes](/hyperliquid/sdk/trading#api-keys).
-The SDK reads your open RFQs before subscribing. The `TAKER` preset alone doesn't grant that read.
+The [TAKER preset](/hyperliquid/sdk/trading#api-keys) includes `account:stream`, so `createTotalis`
+can load your open RFQs from `GET /v1/me/rfqs`. A key sent to `GET /v1/rfqs` still needs `rfq:read`.
 
 | Scope | Account | Grants |
 | --- | --- | --- |
@@ -165,9 +165,10 @@ with it, then keep it off the bot's machine.
 | Withdraw: vault shortfall | Your wallet, or its vault agent | `Exit` | `vault_withdrawal.signature` |
 | Withdraw: payout | Your wallet | USDC `TransferWithAuthorization` | `payout_authorization.authorization_signature` |
 | Exit to HyperCore | Your wallet, or its vault agent | `Exit` | [Create HyperCore exit](/hyperliquid/api-reference/core-exits/create-hypercore-exit) `signature` |
+| Claim earlier vault cash | Your wallet, or a valid device agent on that vault | `Exit` to your wallet, using the `run_off` row's domain | [Create run-off claim](/hyperliquid/api-reference/withdrawals/create-run-off-claim) `signature`. The SDK uses the wallet. |
 | Grant or revoke a vault agent | Your wallet | `AgentGrant` | [Grant vault agent](/hyperliquid/api-reference/vault-agents/grant-vault-agent) body, from a session, never an API key ([Agent wallets](/hyperliquid/agent-wallets#vault-agent-for-trading)) |
 
-- Settling and claiming need no signature.
+- Settlement and claims of winnings need no signature.
 - Send signatures as lowercase hex with `v` of 27 or 28.
 - Your wallet can sign as an EOA or with ERC-1271. A vault agent signs as an EOA.
 - A vault agent signs only the rows that name it. An agent's `Exit` only pays the account's own wallet or its
@@ -175,17 +176,18 @@ with it, then keep it off the bot's machine.
 
 ## Domain
 
-Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) before you sign. Re-read the
-fees before each quote.
+Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) for the active domain.
+Price each entry with the fees fixed in that RFQ's `settlement`. Mainnet V2 returns these fields:
 
 ```json
 {
   "chain_id": "999",
-  "vault_address": "0xf1461f93a1c20dea830153cb66222e98c87e8402",
+  "vault_address": "0x8a7d513a2d19db18d6ff937d8e852132059eb2c2",
   "fee_bps": 100,
   "taker_fee_bps": 150,
   "min_entry_stake": "913705",
-  "eip712_version": "1",
+  "eip712_name": "Totalis",
+  "eip712_version": "2",
   "usdc": {
     "address": "0xb88339cb7199b77e23db6e890353e22632ba630f",
     "eip712_domain": { "name": "USDC", "version": "2", "chain_id": "999", "verifying_contract": "0xb88339cb7199b77e23db6e890353e22632ba630f" }
@@ -204,9 +206,9 @@ fees before each quote.
 To sign in Python or another language, follow [Sign without the SDK](/hyperliquid/signing-without-sdk): it has test vectors and a full example.
 
 ```text
-Quote(uint64 makerId,Leg[] legs,uint128 stake,uint128 payout,uint16 feeBps,uint16 takerFeeBps,address taker,uint64 expiry,uint256 salt)
-TakerAccept(uint64 makerId,Leg[] legs,uint128 stake,uint128 payout,uint16 feeBps,uint16 takerFeeBps,address taker,uint64 expiry,uint256 salt)
-Leg(uint32 outcomeId,uint8 side)
+Quote(uint64 makerId,Leg[] legs,uint128 stake,uint128 payout,uint16 feeBps,uint16 takerFeeBps,address taker,uint64 expiry,uint64 refundAfter,uint256 salt)
+TakerAccept(uint64 makerId,Leg[] legs,uint128 stake,uint128 payout,uint16 feeBps,uint16 takerFeeBps,address taker,uint64 expiry,uint64 refundAfter,uint256 salt)
+Leg(address resolver,bytes32 key,uint8 side)
 SellBack(bytes32 ticketId,uint128 price,address owner,uint64 expiry,uint256 salt,bytes32 legState)
 CashoutTransfer(bytes32 ticketId,uint128 price,address seller,address buyer,uint64 expiry,uint256 salt,bytes32 legState)
 Exit(address account,address to,uint128 amount,uint64 expiry,uint256 salt)
@@ -227,8 +229,8 @@ Signed field names differ from the API's here, and nowhere else.
 | `entry` terms | `Quote` and `TakerAccept` |
 | `sell_back`, `transfer`, `vault_withdrawal` | `SellBack`, `CashoutTransfer`, `Exit` |
 | `quote_id` | The EIP-712 digest of the quote's terms. For an entry quote it is also the new `position_id`. |
-| Leg `side`: `YES`, `NO` | `side`: `0`, `1` |
-| `maker_id`, `fee_bps`, `taker_fee_bps`, `leg_state`, `outcome_id` | `makerId`, `feeBps`, `takerFeeBps`, `legState`, `outcomeId` |
+| `resolver_legs` | `legs` in the same order, including numeric `side`, `0` for YES and `1` for NO |
+| `maker_id`, `fee_bps`, `taker_fee_bps`, `refund_after`, `leg_state`, `valid_until` | `makerId`, `feeBps`, `takerFeeBps`, `refundAfter`, `legState`, `validUntil` |
 
 ## USDC nonces
 

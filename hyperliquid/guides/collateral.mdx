@@ -1,18 +1,18 @@
 ---
 title: 'Maker collateral'
 icon: 'vault'
-description: 'What backs your quotes: the maker vault, every capital field and how it moves, and collateral reduction, which lowers your requirement to what your open positions can lose together.'
+description: 'Read maker capital, size quotes and withdraw free collateral. Collateral reductions are currently off.'
 ---
 
-Your maker vault backs every position you confirm. Each fill locks that position's worst case: what you pay if
-every leg wins. Positions that cannot all win at once still lock in full until you run a **collateral reduction**,
-which lowers your requirement to what your whole book can lose together ([What a reduction nets](#what-a-reduction-nets)).
+Collateral reductions are off. Each fill locks `payout - net_stake`, even for positions that cannot win
+together. Size quotes from `MAKER_QUOTE` in [current capital](#your-capital). The controller can
+[withdraw](#move-maker-funds) up to `MAKER_WITHDRAW` directly, without a reduction.
 
 <img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-collateral-light.png" alt="Two positions on the same tournament, only one of which can win: backed one by one they lock 13,000, reduced they lock 8,000" />
 <img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-collateral-dark.png" alt="Two positions on the same tournament, only one of which can win: backed one by one they lock 13,000, reduced they lock 8,000" />
 
 In the picture you back two positions on one tournament winner market, where only one team can win. Backed
-one by one they lock 13,000 USDC. After a reduction they lock 8,000, the larger of the two
+one by one they lock 13,000 USDC. A reduction would lower that to 8,000, the larger of the two
 ([One tournament winner question](#one-tournament-winner-question) works it through).
 
 ## Your capital
@@ -113,6 +113,11 @@ what it can cost you:
 
 ## Reduce collateral
 
+<Warning>
+The following steps apply only when reductions are enabled. On V2, skip this job.
+`503 COLLATERAL_REDUCTION_UNAVAILABLE` does not prevent quoting or withdrawing free collateral.
+</Warning>
+
 A reduction certifies the gap between `gross_open` and the most your book can lose
 ([What a reduction nets](#what-a-reduction-nets)) as your `discount`. You run it headless, and Totalis neither runs
 it for you nor pays its gas:
@@ -206,7 +211,6 @@ holds `vault:read`, `vault:write` and `operations:submit`. Over the API, the sam
 - One job runs per maker at a time. Creating another while one is open returns the open one.
 - A new discount only ever raises the old one. It never undoes a larger discount still in force.
 - New fills lock in full, and closing positions use the discount up ([After a reduction](#after-a-reduction)).
-- `COLLATERAL_REDUCTION_UNAVAILABLE` means reductions are switched off for this vault right now. Retry later.
 
 ### Undo a discount
 
@@ -351,6 +355,9 @@ One reduction can land its full credit. Positions that close between the job's s
 what it adds, so a book that changed in between needs another reduction to reach its full credit. `requirement` never drops below the `floor_bps` share of `gross_open`.
 
 ## Move maker funds
+
+V2 and V1.1 both pay withdrawals immediately. Use the [V1.1 address and maker ID](/hyperliquid/guides/vault-v2-upgrade#withdraw-earlier-collateral)
+for earlier collateral. The calls below use V2 for new business.
 
 Your wallet calls the vault directly and pays the gas in HYPE. Totalis does not relay these. The vault is
 `vault_address` and USDC is `usdc.address` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment).

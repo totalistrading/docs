@@ -175,6 +175,11 @@ To add or remove an origin, email [founders@totalis.trade](mailto:founders@total
 
 ## Funding
 
+Show `run_off` from [Get balances](/hyperliquid/api-reference/account/get-balances) separately from spendable Cash.
+Your own embedded wallets follow the external wallet flow. [Claim earlier cash](/hyperliquid/guides/vault-v2-upgrade#claim-earlier-vault-cash)
+to the same HyperEVM wallet and refresh balances after `COMMITTED`. For wallet-funded entries, check the
+[current spender](/hyperliquid/guides/vault-v2-upgrade#approve-the-v2-spender) even if the wallet approved V1.1.
+
 | From | How | Who pays gas |
 | --- | --- | --- |
 | The wallet's USDC on HyperEVM, at trade time | Automatic. `openPosition` funds any vault shortfall from the wallet in the same accept, through the wallet's USDC approval. The wallet signs a permit once; later entries need no funding signature ([Wallet approval](/hyperliquid/sdk/trading#wallet-approval)). | Totalis |
@@ -197,6 +202,9 @@ To cap the stake field at what one Combo can stake, use `readComboCash()`
 
 ## Signatures and quote life
 
+Show [Cash out](/hyperliquid/guides/trading#cash-out) only for `OPEN` positions with `cashout_available: true`.
+Show proceeds after fees. Handle `REFUNDED` as a [settlement](/hyperliquid/build/webhooks#settlement).
+
 An entry takes one to three signatures, depending on where the stake comes from.
 
 | The stake comes from | The wallet signs | Prompts | Prompts with a [vault agent](#vault-agents) |
@@ -208,9 +216,10 @@ An entry takes one to three signatures, depending on where the stake comes from.
 - `openPosition` asks for the funding signatures first, while quotes arrive. It asks for `TakerAccept` once it has
   picked the quote, and sends the accept at once.
 - To ask for the permit at sign-up instead of at the first trade, call `approveWallet({ value })`.
-- In your own flow, call `prepareEntryFunding`, then `signEntry({ quote, prepared })`
-  ([Sign the funding first](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)). `signEntry` without
-  `prepared` asks for them all at once.
+- In your own flow, call `prepareEntryFunding`, then `signEntry({ quote, intent, prepared })`.
+  Pass the original RFQ response, picks and stake as `intent`
+  ([Sign the funding first](/hyperliquid/sdk/resume-and-retry#sign-the-funding-first)). Without `prepared`,
+  `signEntry` needs the wallet's approval to cover the shortfall already.
 - Every message, the Hyperliquid bridge included, names the deployment's chain: `chain_id` in
   [Get deployment](/hyperliquid/api-reference/deployment/get-deployment), `999`. Some extension wallets refuse to
   sign for a chain other than the one they are on. Switch the wallet to HyperEVM before the first prompt.
@@ -295,7 +304,9 @@ one minimum and one hourly count ([Limits](/hyperliquid/limits-and-fees#wallet-s
 To run a **market-making bot** for your users, [set a separate quote signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer)
 on each user's maker. A vault agent cannot confirm maker fills.
 
-A vault agent is the user's [agent wallet](/hyperliquid/agent-wallets): a key the account's wallet approves once. Until the grant ends, the agent signs the account's
+A vault agent is the user's [agent wallet](/hyperliquid/agent-wallets). The wallet grants it on each vault
+from a session. Wait for the V2 grant to reach `COMMITTED` even if the agent traded on V1.1.
+Until the grant ends, the agent signs the account's
 entry accepts, cash-outs and moves of vault cash back to the account, so those need no wallet prompt. It works for
 the Totalis vault the way a Hyperliquid agent wallet works for HyperCore orders. The wallet still signs everything
 that moves USDC out of the wallet, out of HyperCore or to another address. The exact messages are in
@@ -416,6 +427,7 @@ values from [Get deployment](/hyperliquid/api-reference/deployment/get-deploymen
 | Bridge from HyperCore for an entry | `openPosition`, `signEntry` with `core` | `HyperliquidTransaction:SendAsset` | No |
 | Cash out | `cashOut`, `signCashout` | `SellBack`, or `CashoutTransfer` when another maker buys | Yes |
 | Withdraw: vault leg | `withdraw`, `signWithdrawal` | `Exit` | Yes |
+| Claim earlier vault cash | `signRunOffClaim` | `Exit` on the earlier vault | No, the SDK uses the account wallet |
 | Withdraw: payout | `withdraw`, `signWithdrawal` | `TransferWithAuthorization` | No |
 | Deposit, sponsored | `signDeposit` | `ReceiveWithAuthorization` | No |
 | Exit to HyperCore | `exitToCore`, `signCoreExit` | `Exit` | Yes |
@@ -439,13 +451,13 @@ type: an allowed `TransferWithAuthorization` pays anyone.
 
   | Message | Build it from |
   | --- | --- |
-  | `TakerAccept` | The quote's `signing.entry` terms, for the quote the user chose, with `taker` the user's wallet and the `payout` you showed |
+  | `TakerAccept` | The chosen quote's `signing.entry` with the user's wallet as `taker`. [Check the picks, ordered resolver legs, fees and refund cutoff](/hyperliquid/signing-without-sdk#check-the-terms) against the original RFQ. Check gross `payout` and the net amount shown. |
   | `Permit` | `owner` the user's wallet, `spender` the WalletAccept address from [Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval), and the `value` the user approved. `walletPermitTypedData` builds it. |
   | `ReceiveWithAuthorization` | `from` the user's wallet, `to` `vault_address`, and the `value` the user approved. The `nonce` is `depositNonce`, derived from `vault`, `chainId`, `from`, `salt` and `account` ([USDC nonces](/hyperliquid/authentication#usdc-nonces)). `account` is the vault balance the deposit credits and appears nowhere else in the message. Derive the nonce yourself with the user's wallet as both `from` and `account`; never sign a nonce you did not derive. |
   | `SendAsset` | `bridgeAction` for the amount the user approved. Its `destination`, `0x2000000000000000000000000000000000000000`, credits the signer's own HyperEVM address. |
-  | `SellBack` | The bid's `signing.sell_back` terms, for the bid the user chose, with `owner` the user's wallet and the `price` you showed |
+  | `SellBack` | The chosen bid's `signing.sell_back`, with the user's wallet as `owner`. Verify gross `price` and the proceeds shown after the fee. |
   | `CashoutTransfer` | The bid's `signing.transfer` terms, for the bid the user chose, with `seller` the user's wallet and the `price` you showed |
-  | `Exit` | `account` the user's wallet, and the `amount` the user approved. `to` is the user's wallet for a withdrawal, or `deployment.router_address` from `GET /v1/me/core-exits` for an exit to HyperCore. |
+  | `Exit` | `account` the user's wallet, and the `amount` the user approved. `to` is the user's wallet for a withdrawal or run-off claim, or `deployment.router_address` from `GET /v1/me/core-exits` for an active vault exit to HyperCore. For a run-off claim verify the domain against the selected `run_off` row. |
   | `TransferWithAuthorization` | `from` the user's wallet, and the `to` and `value` the user entered. The `nonce` is `payoutNonce`, derived from the user's wallet and the withdrawal's `Idempotency-Key`, which binds the payout to that one withdrawal. Derive it yourself. |
   | `AgentGrant` | `account` the user's wallet, `agent` the key you made for that user, and `validUntil` the end the user approved, or `0` for a revoke |
 

@@ -11,8 +11,8 @@ Each EIP-712 builder takes the [deployment](/hyperliquid/api-reference/deploymen
 typed data. The domain depends on the message:
 
 - Vault messages (`TakerAccept`, `Quote`, `SellBack`, `CashoutTransfer`, `Exit`, `AgentGrant`) use the deployment's
-  `eip712_name` and `eip712_version`. The name is `TotalisParlay` unless the deployment returns another. Pass the
-  deployment intact and build again after a vault switch.
+  `eip712_name` and `eip712_version`, currently `Totalis` and `"2"` on mainnet. Pass the deployment intact.
+  For a [run-off claim](/hyperliquid/sdk/trading#claim-earlier-vault-cash), use the earlier vault's domain.
 - The USDC builders use the deployment's `usdc.eip712_domain`.
 - The key approval is a Sign-In with Ethereum text message, not typed data.
 - Hyperliquid's `SendAsset` uses Hyperliquid's `HyperliquidSignTransaction` domain. It is built from the root exports
@@ -35,13 +35,16 @@ typed data. The domain depends on the message:
 
 ## Helpers
 
+For V2 entries, [verify the quote](/hyperliquid/signing-without-sdk#check-the-terms) before calling a builder.
+Both entry builders encode `resolver_legs` in the supplied order and include `refund_after`.
+
 To sign without the SDK, follow [Sign without the SDK](/hyperliquid/signing-without-sdk) and check your output against its test vectors.
 
 | Helper | Gives |
 | --- | --- |
-| `hashTypedData` | The digest. A quote's digest of its `signing` terms is its `quote_id`. |
-| `hashDomain`, `structHash`, `legsHash` | The parts of a digest, to compare with your own implementation |
-| `totalisTypes`, `signedBy` | The EIP-712 types of every Totalis message, and who may sign each |
+| `hashTypedData` | The digest. For an entry, `quote_id` is the hash of `Quote`. `TakerAccept` has its own digest. |
+| `hashDomain`, `structHash`, `resolverLegsHash` | The parts of a V2 digest, to compare with your own implementation |
+| `resolverLegTypes`, `totalisTypes`, `signedBy` | Use `resolverLegTypes` for V2 `Leg`, `Quote` and `TakerAccept`, `totalisTypes` for other vault messages and `signedBy` for who may sign |
 | `typedDataSigner` | Recovers the address that signed typed data |
 | `canonicalSignature` | A signature in the form the API accepts |
 | `depositNonce`, `payoutNonce` | The [USDC nonces](/hyperliquid/authentication#usdc-nonces) |

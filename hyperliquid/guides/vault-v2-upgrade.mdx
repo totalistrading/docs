@@ -1,67 +1,112 @@
 ---
-title: 'Upgrade to vault v2'
+title: 'Resume trading on Vault V2'
 icon: 'arrow-up-right-dots'
-description: 'Vault v2 replaces vault v1.1 on December 23, 2026 at 04:00 UTC. Open a maker on v2 to keep quoting.'
+description: 'Replace a V1.1 maker key after a 401, withdraw free collateral, approve the V2 spender and claim USDC from V1.1.'
 ---
 
-Totalis switches to vault v2 on **December 23, 2026 at 04:00 UTC**. From then on, every new RFQ trades on v2.
-Your positions on v1.1 still settle and pay out on v1.1.
+New RFQs have traded on V2 since December 23, 2026 at 08:32 UTC. V1.1 positions settle on V1.1.
+If you take quotes, skip to [API traders](#api-traders).
 
-| | Vault v1.1 (now) | Vault v2 |
-| --- | --- | --- |
-| Address | `0xF1461f93a1c20Dea830153Cb66222e98C87E8402` | `0x8A7d513a2d19DB18D6ff937D8e852132059Eb2C2` |
-| SDK | Any supported release | `@totalis/hip4-client` 0.215.0 or later |
-| Markets | HIP-4 | HIP-4 |
-| Audit | [Zenith](/audit-reports) | V2 report pending publication. See [Audit reports](/audit-reports). |
+## Makers
 
-## Before the switch
+Stop your V1.1 bot. Its maker key now returns `401`, and you need a [V2 key](#start-quoting).
+Check the active vault without an `Authorization` header:
 
-Keep your v1.1 bot running while you prepare.
-
-1. Update `@totalis/hip4-client` to 0.215.0 or later. Earlier releases refuse to sign on mainnet v2. If your bot
-   quotes and confirms in separate processes, update both together. If you sign without the SDK, switch quote and
-   confirm signing to the SDK: v2 signs different types.
-2. Save your v1.1 `maker_id` and the mainnet [Get deployment](/hyperliquid/api-reference/deployment/get-deployment)
-   response together. You need both to withdraw from v1.1 later.
-3. Open and fund your v2 maker on-chain. You can do this today and reuse your controller wallet. You need USDC and
-   HYPE on HyperEVM. Collateral backing open v1.1 positions stays locked until they settle.
-
-```js
-import { controllerTransactions, openMakerVaultTransaction } from '@totalis/hip4-client/maker';
-
-const v2 = { ...deployment, vault_address: '0x8A7d513a2d19DB18D6ff937D8e852132059Eb2C2' };
-
-// Sent by the controller. Leave out quoteSigner to sign quotes with the same wallet.
-await wallet.send(openMakerVaultTransaction(v2, controller, quoteSigner));
-
-// makerId is makerOf(controller) on the v2 vault. Maker numbers start over on each vault.
-const maker = controllerTransactions(v2, makerId, controller);
-await wallet.send(maker.approveUsdc('1000000000')); // 1,000 USDC
-await wallet.send(maker.deposit('1000000000'));
+```bash
+curl -fsS https://hip4-api.totalis.trade/v1/deployment
 ```
 
-`deployment` is the response of [Get deployment](/hyperliquid/api-reference/deployment/get-deployment), and
-`wallet.send` is your own function that signs and sends a transaction. You can withdraw the deposit at any time with
-`maker.withdraw(amount, to)`.
+| HyperEVM mainnet, chain `999` | Vault address |
+| --- | --- |
+| V2 ([Zenith audit, December 2026, PDF](https://github.com/zenith-security/reports/blob/main/reports/Zenith%20Audit%20Report%20-%20Totalis%20HIP-4%20Vault%20%28December%202026%29.pdf)) | `0x8a7d513a2d19db18d6ff937d8e852132059eb2c2` |
+| V1.1 | `0xf1461f93a1c20dea830153cb66222e98c87e8402` |
 
-## At the switch
+Collateral stays on V1.1. If you already have USDC to fund V2, [start quoting](#start-quoting).
 
-Wait until `GET /v1/deployment` returns `eip712_version` `"2"` and the v2 `vault_address`. Registration and API
-keys for v2 work only from then on.
+<a id="after-the-switch" />
 
-1. Stop your v1.1 bot.
-2. Register your v2 maker and wait until it is `READY` ([Set up](/hyperliquid/guides/market-making#set-up)). If you
-   didn't open and fund it earlier, do that first.
-3. Issue new API keys for the v2 maker. Keys for your v1.1 maker don't work on v2.
-4. Start your bot with fresh clients and the v2 key. Share a separate v2 quote store between quoting and
-   confirmation. Price entries from `rfq.net_stake` and pass the full RFQ to `maker.quote` so the SDK can
-   check the settlement terms.
+### Withdraw earlier collateral
 
-## After the switch
+If your controller is your Totalis app wallet, select **V1.1** in the **V2 | V1.1** switch at
+[app.totalis.trade/mm](https://app.totalis.trade/mm). To recover your old maker ID with Foundry, set `CONTROLLER` to the old controller address and
+`RPC_URL` to your HyperEVM mainnet RPC, for example `https://rpc.hyperliquid.xyz/evm`:
 
-The Totalis API stops accepting v1.1 quotes, buybacks and collateral reductions. As your v1.1 positions
-settle, withdraw the freed collateral using your saved v1.1 details. Send the transaction built by
-`controllerTransactions(v1Deployment, v1MakerId, controller).withdraw(amount, to)` from the controller,
-or call `withdrawMaker` on the v1.1 address ([Move maker funds](/hyperliquid/guides/collateral#move-maker-funds)).
+```bash
+V1=0xf1461f93a1c20dea830153cb66222e98c87e8402
+cast call --rpc-url "$RPC_URL" "$V1" 'makerOf(address)(uint64)' "$CONTROLLER"
+```
 
-Questions: ask in Discord or email [founders@totalis.trade](mailto:founders@totalis.trade).
+`0` means no maker. For API reads, use the controller's [wallet session](/hyperliquid/sdk/wallets#sign-in-with-a-wallet)
+with its `Origin` (`https://app.totalis.trade` for standalone makers). Neither maker key can read V1.1.
+Use SDK `0.222.0` or later for these queries. Omitting `vault_address` selects V2.
+
+| Read | Request |
+| --- | --- |
+| `ownership.maker.maker_id` | `GET /v1/me/maker?vault_address=0xf1461f93a1c20dea830153cb66222e98c87e8402` |
+| Open positions | `GET /v1/makers/{old_id}/positions?status=OPEN&vault_address=0xf1461f93a1c20dea830153cb66222e98c87e8402` |
+| Free collateral | `GET /v1/makers/{old_id}/capital?vault_address=0xf1461f93a1c20dea830153cb66222e98c87e8402` |
+
+Check `context.freshness` is `CURRENT`. In `actions`, take at most `MAKER_WITHDRAW`'s `available` amount
+in atomic USDC. `RELEASE_RUN_OFF` blocks only `MAKER_QUOTE`. From the controller, with HYPE for gas,
+call `withdrawMaker(uint64,uint128,address)` with `(oldId, amount, to)` **on V1.1**. A new `maker.controller()`
+targets V2. Payment is immediate. Repeat as collateral unlocks.
+
+If your quote signer bought positions, use that signer, with HYPE for gas, to withdraw its separate V1.1 `balance(signer)`
+with `withdraw(to, amount)` and repeat after settlement. Before bidding on transfers on V2,
+[fund the signer](/hyperliquid/guides/market-making#your-vault-balance) with `depositUser(signer, amount)`.
+
+### Start quoting
+
+Use `@totalis/hip4-client` `0.215.0` or later. For one wallet, [setup.mts](/hyperliquid/maker-quickstart)
+handles steps 1 to 3 and deposits again on every run. Skip any setup you've already completed.
+
+1. You can reuse your V1.1 controller. From it, call [`openMakerVault(quoteSigner)`](/hyperliquid/guides/collateral#move-maker-funds)
+   on V2 with [your bot's signer](/hyperliquid/guides/market-making#use-a-separate-quote-signer). Read `makerOf(controller)` there. IDs can repeat across vaults.
+2. Approve the V2 vault on `usdc.address`, then call `depositMaker(v2Id, controller, amount)` on V2 with HYPE for gas.
+3. Sign in as the controller and call `POST /v1/me/maker` to admit the maker. The SDK's `waitForMaker`
+   does this after indexing. Check for `READY`, then [issue a V2 key](/hyperliquid/guides/market-making#headless).
+4. Archive saved V1.1 quotes and `Idempotency-Key` values. Price `rfq.net_stake` with `rfq.settlement` fees.
+   Pass the full RFQ to `maker.quote` or [sign V2 terms](/hyperliquid/signing-without-sdk#confirm-as-a-maker).
+   Separate quoting and confirming processes need a fresh shared [`published` store](/hyperliquid/sdk/making#decline-with-a-last-look)
+   and `autoConfirm: false` on the quoter.
+5. With your V2 key, verify `controller`, `signer` and `MAKER_QUOTE` in [capital](/hyperliquid/api-reference/makers/get-maker-capital).
+   Start every process with a fresh client, the V2 deployment, maker ID and key.
+
+## API traders
+
+Keep your personal API key. Upgrade `@totalis/hip4-client` to `0.215.0` or later and restart your client.
+For `signEntry`, pass [`intent: { rfq, legs, stake }`](/hyperliquid/sdk/resume-and-retry#entry-and-cash-out).
+For [raw signatures](/hyperliquid/signing-without-sdk), refresh `GET /v1/deployment` and request a new quote.
+Sign its ordered `resolver_legs` and `refund_after` with `Totalis`, version `"2"`, chain `999`,
+`verifyingContract` `0x8a7d513a2d19db18d6ff937d8e852132059eb2c2`.
+
+### Approve the V2 spender
+
+V1.1 approvals cannot fund V2. Use [`approveWallet`](/hyperliquid/sdk/trading#wallet-approval) or follow these steps:
+
+1. Read [GET /v1/me/wallet-approval](/hyperliquid/api-reference/deposits/get-wallet-approval).
+   Check `vault` is `0x8a7d513a2d19db18d6ff937d8e852132059eb2c2` and `account` is your wallet.
+   If `approved` or `nonce` is `null`, read again. Skip the permit if `approved` covers the stake left after free V2 cash.
+2. Have the wallet itself sign a [Permit](/hyperliquid/authentication#domain) on the deployment's `usdc.eip712_domain`.
+   Use `account` as `owner`, the returned `spender` and `nonce`, the new total allowance in atomic USDC as `value`,
+   and a Unix-seconds `deadline`.
+3. [POST /v1/me/wallet-approval](/hyperliquid/api-reference/deposits/create-wallet-approval) with a fresh lowercase UUIDv7
+   `Idempotency-Key` header and `{ amount, nonce, deadline, signature }` (`amount` is `value`). Follow `operation_id` until `status` is `COMMITTED`.
+
+If an agent signs trades, [grant it on V2](/hyperliquid/agent-wallets#vault-agent-for-trading) from a wallet
+session and wait for `COMMITTED`. A V1.1 grant gives no authority on V2.
+
+### Claim earlier vault cash
+
+`run_off` in [GET /v1/me/balances](/hyperliquid/api-reference/account/get-balances) counts toward account value
+but cannot fund trades or withdrawals. Eligible Totalis embedded balances return to HyperCore spot automatically.
+For your own wallet, a partner-hosted wallet or remaining cash, use [`signRunOffClaim` and `sendRunOffClaim`](/hyperliquid/sdk/trading#claim-earlier-vault-cash) or follow these steps:
+
+1. Use a V1.1 row with `freshness: CURRENT`, `claim: null`, no `sweep_pending` and `pending_core_exits: "0"`.
+   Follow any existing claim. Check `vault_free` against `sponsored_withdrawal_minimum` in `GET /v1/me`.
+2. Sign an [Exit](/hyperliquid/authentication#types) for `vault_free` with your wallet as `account` and `to`,
+   `expiry` 5 to 3,595 seconds ahead (Unix seconds) and a random `uint256` `salt` as a decimal string.
+   Use chain `999` and the row's `vault_address`, `eip712_name` and `eip712_version` (defaults `TotalisParlay` and `"1"`).
+3. [POST /v1/me/run-off-claims](/hyperliquid/api-reference/withdrawals/create-run-off-claim) with a fresh lowercase UUIDv7
+   `Idempotency-Key` header and `{ vault_address, amount, expiry, salt, signature }`. Once `operation.status` is `COMMITTED`,
+   refresh your HyperEVM wallet balance and [check the V2 approval](#approve-the-v2-spender).
