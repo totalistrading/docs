@@ -37,7 +37,7 @@ await totalis.withdraw({ destination: "0x222222222222222222222222222222222222222
 await totalis.close();
 ```
 
-`TOTALIS_API_KEY` is a `ttk_` key with the taker scopes plus `rfq:read` ([API keys](#api-keys)). The signer must be the
+`TOTALIS_API_KEY` is a `ttk_` key with the [TAKER preset](#api-keys). The signer must be the
 account's wallet. In a browser, pass `window.ethereum` or a wallet client ([Wallets and partners](/hyperliquid/sdk/wallets)).
 
 | Call | Does | Resolves |
@@ -137,30 +137,51 @@ is called again each time the listed quotes change, so it must depend only on it
 
 ## Cash out
 
+Check for `status: OPEN` and `cashout_available: true` before offering a sale.
+[V2 needs at least 60 seconds before the refund cutoff](/hyperliquid/guides/trading#cash-out).
+V1.1 positions cannot cash out.
+
 ```ts
 const sale = await totalis.cashOut({ positionId });
 if (sale.operationId) await totalis.waitForOperation(sale.operationId);
 ```
 
-`cashOut` picks a bid with `bestBid()` (the highest gross price; a sell-back before a transfer at the same price), has
-the owner or its [vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) sign it, and sends the accept. A
+`cashOut` picks the highest proceeds after fees. The owner or its
+[vault agent](/hyperliquid/agent-wallets#vault-agent-for-trading) signs the bid and the SDK sends the accept. A
 bid is a `SellBackQuote` from the maker that backs the position or a `TransferQuote` from another maker
-(`CashoutBid` is either). `cashOut` signs either kind. After a transfer, a retry takes only another transfer.
+(`CashoutBid` is either). `cashOut` signs either kind.
 
 | Option | Default | Does |
 | --- | --- | --- |
 | `positionId` | | The position to sell |
-| `maxAttempts` | 4 | The most accepts sent. If the bid was just replaced, it takes the next one at no lower a price. |
+| `maxAttempts` | 4 | The most accepts sent. If a bid expires or is replaced, a retry must pay at least as much after fees as the first bid, even if the buyer changes. |
 | `quoteTimeoutMs` | 20,000 | How long to wait for each acceptable bid. With no first bid in time, the RFQ is cancelled and the call throws a `TimeoutError`. |
-| `choose`, `collectMs` | `bestBid()`, 1,000 | As for `openPosition`. `bestBid(minPrice)` takes only bids paying at least `minPrice`. |
+| `choose`, `collectMs` | `bestNetBid(cashout)`, 1,000 | Use `bestNetBid(position, minProceeds)` to set a minimum after fees, as a `bigint` in atomic USDC. |
 | `onSigned` | | Awaited with the signed record before it is sent. Persist it to [recover](/hyperliquid/sdk/resume-and-retry#entry-and-cash-out). |
 | `signal` | | An `AbortSignal` that stops the call |
 
 A decline or a timeout after the first bid ends it, and `status` reads as for `openPosition`. No first bid in time throws a `TimeoutError`. `ACCEPTED` queues the sale as `operationId`.
 
-A sell-back pays the profit fee and a transfer does not, so the highest gross price is not always the most the
-owner keeps. To take the most after fees, pass your own `choose` that ranks bids by
-[`netCashout`](#watch-quotes-yourself).
+Only one bid is visible at a time. `bestBid(minPrice)` checks the gross price and can time out even if a
+hidden bid meets it. For your own RFQ, pass `cashout` to the [UI adapter](/hyperliquid/sdk/streams#ui-adapter).
+
+## Claim earlier vault cash
+
+Ordinary withdrawals and V2 entries exclude `run_off`. Choose a [current, available row](/hyperliquid/guides/vault-v2-upgrade#claim-earlier-vault-cash)
+from `GET /v1/me/balances`. The SDK uses the account wallet to sign for all the row's free cash.
+`expectedAmount` stops the claim if that amount changed. Save `signed.operationId` before sending so you
+can look up the operation after a lost response.
+
+```ts
+const signed = await totalis.signRunOffClaim({
+  vaultAddress: row.vault_address,
+  expectedAmount: row.vault_free,
+});
+const claim = await totalis.sendRunOffClaim(signed);
+const result = await totalis.waitForOperation(claim.operation.operation_id);
+```
+
+Only `COMMITTED` credits the HyperEVM wallet. Refresh balances and check the [wallet approval](#wallet-approval).
 
 ## Withdraw
 
@@ -216,8 +237,8 @@ wallet USDC included. Both are on [Move cash to HyperCore](/hyperliquid/sdk/wall
 
 ## Settlement
 
-When a position's markets resolve, Totalis settles it and pays the winnings into the owner's vault balance.
-There is nothing to call.
+Totalis pays each position on its original vault. A V2 [refund](/hyperliquid/guides/trading#settlement)
+closes it as `REFUNDED` with no profit to claim.
 
 ## Find Combo markets
 
@@ -242,13 +263,11 @@ game's winner, spread or total stays open while the game is played, until its re
 
 ## API keys
 
-A bot trades with a `ttk_` key of its account. Issue it once from a wallet session. The `TAKER`
-preset lacks `rfq:read`, which `createTotalis` needs to load open RFQs before it subscribes.
-Pass the scopes explicitly:
+Issue your bot's key once from a wallet session. The `TAKER` preset includes `account:stream`,
+which lets the SDK load your open RFQs before subscribing.
 
 ```ts
 import { createTotalis } from "@totalis/hip4-client";
-import { TAKER_SCOPES } from "@totalis/hip4-client/api-keys";
 import { signInWithWallet } from "@totalis/hip4-client/wallet-session";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -260,13 +279,13 @@ const owner = createTotalis({
 });
 
 const { secret } = await owner.issueApiKey({
-  label: "Taker bot", scopes: [...TAKER_SCOPES, "rfq:read"], expires_in_days: 90,
+  label: "Taker bot", preset: "TAKER", expires_in_days: 90,
 });
 ```
 
 | `preset` | Grants | For |
 | --- | --- | --- |
-| `"TAKER"` | `TAKER_SCOPES`: open, cash out, fund from the wallet, deposit, withdraw, and read the account | Trading over the raw API without the SDK's RFQ load |
+| `"TAKER"` | `TAKER_SCOPES`: open, cash out, fund from the wallet, deposit, withdraw, and read the account | Trading with the SDK or raw API |
 | `"MAKER"` | `QUOTING_BOT_SCOPES`: read RFQs, quote, confirm, and read the maker's capital. Nothing that moves vault money. | A maker's quoting bot ([Issue the maker's keys](/hyperliquid/sdk/making#issue-the-maker%E2%80%99s-keys)) |
 
 The secret is returned once. The SDK checks that the signed challenge grants exactly the requested scopes. A
@@ -279,6 +298,9 @@ is on [Scopes](/hyperliquid/authentication#scopes).
 An entry draws the wallet's part of the stake from the wallet's USDC approval to WalletAccept, the vault's
 funding contract. The wallet signs a permit once, Totalis relays it and pays the gas, and later entries need no
 funding signature until the approval is spent. The accept carries nothing for it.
+
+V2 uses a different [spender](/hyperliquid/guides/vault-v2-upgrade#approve-the-v2-spender).
+If your bot signs entries with a vault agent, have the wallet approve V2 before taking it offline.
 
 `openPosition` asks for the permit when the approval left is short. To approve ahead of time (at sign-up, say):
 
@@ -370,11 +392,11 @@ or the venue's time is unknown. A quote stays takeable while it is listed, so sh
 
 | On a quote | Is |
 | --- | --- |
-| `payout` | What to show on an entry quote, in atomic USDC |
-| `price` | What to show on a cash-out bid, in atomic USDC |
+| `payout` | Gross entry payout. Show `netPayout(quote)`. |
+| `price` | Gross cash-out bid. Show `netCashout(bid, position)`. |
 | `signing.entry`, `signing.sell_back`, `signing.transfer` | The terms the wallet signs for an entry or a bid. The SDK signs them for you. |
 | `netPayout(quote)` | What an entry quote pays after the profit fee |
-| `netCashout(bid, position)` | What a cash-out bid leaves the owner after the profit fee: all of a transfer's `price`. Takes the bid and the `position` of the position read ([Get position](/hyperliquid/api-reference/positions/get-position)), for its `net_stake` and `fee_bps`. `null` for a sell-back while `net_stake` is unknown. |
+| `netCashout(bid, position)` | Proceeds in atomic USDC. Pass the [position](/hyperliquid/api-reference/positions/get-position) or the RFQ response's `cashout`. A transfer pays its full price. A sell-back returns `null` while `net_stake` is unknown. |
 
 ```ts
 import { netCashout, unwrap, type CashoutBid } from "@totalis/hip4-client";

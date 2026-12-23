@@ -28,9 +28,14 @@ twice, and nothing trades twice. The SDK resends safely ([Retries](#retries)) an
 
 ## Entry and cash-out
 
+For V2, keep the full `POST /v1/rfqs` response as `rfq`, including `settlement`. Pass it to `signEntry`
+with your original `legs` and `stake` as a decimal string in atomic USDC. The SDK
+[checks each quote](/hyperliquid/signing-without-sdk#check-the-terms) against this `intent`.
+
 ```ts
 // save and load are your own durable storage.
-const signed = await totalis.signEntry({ quote });                         // plain JSON
+const intent = { rfq, legs, stake };
+const signed = await totalis.signEntry({ quote, intent });
 await save(signed);                                                         // before anything is sent
 const result = await totalis.sendAcceptance(signed, { onRecord: save });
 
@@ -49,7 +54,7 @@ quotes gone when the accept arrives. `openPosition` works this way.
 
 ```ts
 const prepared = await totalis.prepareEntryFunding({ stake, core, cash }); // while quotes arrive
-const signed = await totalis.signEntry({ quote: best, prepared });           // TakerAccept only
+const signed = await totalis.signEntry({ quote: best, intent: { rfq, legs, stake }, prepared });
 await save(signed);
 const result = await totalis.sendAcceptance(signed, { onRecord: save });
 ```
@@ -67,7 +72,7 @@ any bridge from `core`. When the wallet's [approval](#wallet-approval) left is s
 until it lands. When both a bridge and a permit are needed, it asks for the bridge signature first: declining it
 skips the permit prompt.
 
-### `signEntry({ quote, core, cash })`
+### `signEntry({ quote, intent, core, cash })`
 
 Without `prepared`, asks the wallet for every signature the entry needs at once: `TakerAccept`, and any bridge.
 It plans the funding from `cash` (a `spendableCash()` read), or without it from current balances: free vault
@@ -85,8 +90,8 @@ cash first, then the wallet, then a bridge of `core` to the wallet. `bridgeGasBu
 
 Has the owner, or its vault agent, sign a cash-out bid: a `SELL_BACK`'s `SellBack` (the terms under
 `quote.signing.sell_back`) or a `TRANSFER`'s `CashoutTransfer` (under `quote.signing.transfer`).
-An entry quote's signed terms are under `quote.signing.entry`. `payout` and `price` at the top level are for
-display.
+An entry quote's signed terms are under `quote.signing.entry`. `payout` and `price` are gross amounts.
+Show [proceeds after fees](/hyperliquid/sdk/streams#money-helpers).
 
 ### `sendAcceptance(signed, { onRecord })`
 

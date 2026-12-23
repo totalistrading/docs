@@ -6,8 +6,8 @@ description: 'Open a position, cash it out, and let Totalis settle it: the taker
 
 You open a position by RFQ, then let Totalis settle it or cash out early. Totalis pays the gas. You need a key with
 the [taker scopes](/hyperliquid/authentication#scopes), your [wallet key](/hyperliquid/authentication#wallet-key)
-to sign, and USDC on HyperEVM in your wallet (`usdc.address` in
-[Get deployment](/hyperliquid/api-reference/deployment/get-deployment)).
+to sign, and free V2 vault cash or [approved wallet USDC](#funding).
+If your USDC is still on V1.1, [claim it to your wallet](/hyperliquid/guides/vault-v2-upgrade#claim-earlier-vault-cash).
 
 ## The taker loop
 
@@ -33,10 +33,22 @@ Pick [an eligible market](/hyperliquid/quickstart#1-read-a-market) and
 send two or more legs in strictly ascending `outcome_id` order (the SDK sorts them for you). Check the
 [leg rules](#leg-rules) for each one.
 
-`POST /v1/rfqs` returns the ID you'll see on quotes for this request:
+Save the `rfq_id` and `settlement` from `POST /v1/rfqs` with your picks and stake:
 
 ```json
-{ "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a" }
+{
+  "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a",
+  "settlement": {
+    "markets": [{
+      "outcome_id": "1209",
+      "resolver": "0xab4b01d1349e3adac5df73c685cd4e3988a28da2",
+      "key": "0x00000000000000000000000000000000000000000000000000000000000004b9"
+    }],
+    "refund_after": "1798228875",
+    "fee_bps": 100,
+    "taker_fee_bps": 150
+  }
+}
 ```
 
 A created RFQ can still get no quote: each maker prices the legs, and a maker that won't quote sends nothing. The
@@ -46,11 +58,12 @@ can hold ([Limits](/hyperliquid/limits-and-fees#rfqs-and-quotes)), or until it r
 
 ### Receive the best quote
 
-Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position pays if every leg wins.
+Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is the full win before the profit fee.
+Show [netPayout](/hyperliquid/sdk/streams#money-helpers) for what the trader receives.
 
 ```json
 {
-  "quote_id": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+  "quote_id": "0x3ed76ac3c652512727d2a3aa1c2cc375ac802566c19ba51911e440972d224f82",
   "rfq_id": "01a0df4e-5e07-7a3c-8f21-d4e6b7a90c1a",
   "kind": "ENTRY",
   "sequence": 48213,
@@ -59,20 +72,25 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
     "entry": {
       "maker_id": "7",
       "legs": [{ "outcome_id": "1209", "side": "YES" }],
+      "resolver_legs": [{
+        "resolver": "0xab4b01d1349e3adac5df73c685cd4e3988a28da2",
+        "key": "0x00000000000000000000000000000000000000000000000000000000000004b9",
+        "side": 0
+      }],
       "stake": "25000000",
       "payout": "98500000",
       "fee_bps": 100,
       "taker_fee_bps": 150,
       "taker": "0x1111111111111111111111111111111111111111",
       "expiry": "1790452875",
+      "refund_after": "1798228875",
       "salt": "48151623429108"
     }
   }
 }
 ```
 
-- Best means the highest payout (for a cash-out, the highest price). At the same cash-out price, a sell-back
-  ranks before a transfer, even if the transfer came first. Otherwise the earlier quote wins a tie. A maker that keeps
+- For entries, the highest payout wins. The earlier quote wins a tie. A maker that keeps
   refusing entry accepts ranks after every other maker.
 - The first quote waits a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)), so it
   is already the best of what came in.
@@ -86,7 +104,8 @@ Each `QUOTE_CREATED` carries the RFQ's best quote. `payout` is what the position
 
 ### Accept
 
-Sign the quote's `signing.entry` terms as `TakerAccept` ([Signing](/hyperliquid/authentication#who-signs-what)).
+[Check the quote against the RFQ](/hyperliquid/signing-without-sdk#check-the-terms).
+Sign `signing.entry` as `TakerAccept` with its ordered `resolver_legs` and `refund_after`.
 The `Idempotency-Key` becomes the `acceptance_id`: choose it before the first send and reuse it on every
 retry.
 
@@ -126,7 +145,8 @@ The accept body is only `taker_signature`. A `funding` field is refused with `40
 
 If your free vault balance is short of the stake, the venue draws the shortfall from your wallet's USDC approval,
 in the same transaction as the trade. The approved `spender` is in
-[Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval). Set the approval once with a gasless permit
+[Get wallet approval](/hyperliquid/api-reference/deposits/get-wallet-approval). Verify `vault` matches the active
+deployment. A V1.1 approval cannot fund V2. Approve the returned `spender` with a gasless permit
 ([Create wallet approval](/hyperliquid/api-reference/deposits/create-wallet-approval)). Every entry then draws
 what it needs until it is spent.
 
@@ -157,8 +177,10 @@ curl https://hip4-api.totalis.trade/v1/me/positions/$QUOTE_ID \
 
 ## Cash out
 
-[Cash out position](/hyperliquid/api-reference/positions/cash-out-position) opens a cash-out RFQ on an
-`OPEN` position you own. The body is an empty JSON object, `{}`.
+Offer [Cash out](/hyperliquid/api-reference/positions/cash-out-position) only on a position you own with
+`status: OPEN` and `cashout_available: true`. V1.1 positions cannot cash out. On V2, a new cash-out RFQ
+needs at least 60 seconds left before `refund_after` or it returns `409 STATE_CONFLICT`.
+Send no body or `{}`. Reuse the key only to retry the same position.
 
 ```bash
 curl https://hip4-api.totalis.trade/v1/me/positions/$POSITION_ID/cashout \
@@ -169,11 +191,15 @@ curl https://hip4-api.totalis.trade/v1/me/positions/$POSITION_ID/cashout \
 ```
 
 ```json
-{ "rfq_id": "01a0df58-a825-7f0e-9d2c-3b4a5968778f" }
+{
+  "rfq_id": "01a0df58-a825-7f0e-9d2c-3b4a5968778f",
+  "cashout": { "net_stake": "24625000", "fee_bps": 100 }
+}
 ```
 
-Bids arrive as `QUOTE_CREATED`. Any eligible maker can bid, and you see the best one. `price` is what the maker
-pays you. `kind` says who buys:
+`QUOTE_CREATED` shows one eligible bid at a time, the one that pays you most after fees.
+Ties go to a sell-back, then the earliest bid. Handle both kinds. A transfer can be your only visible offer
+even when a sell-back has a higher gross `price`.
 
 | `kind` | Buyer | Sign | Fee |
 | --- | --- | --- | --- |
@@ -185,14 +211,14 @@ A sell-back looks like this. A transfer carries `signing.transfer` with `seller`
 
 ```json
 {
-  "quote_id": "0x7c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+  "quote_id": "0x799b23f499a579550abc334294bddf85cd36395843a12a519834570f21bde30e",
   "rfq_id": "01a0df58-a825-7f0e-9d2c-3b4a5968778f",
   "kind": "SELL_BACK",
   "sequence": 48240,
   "price": "18000000",
   "signing": {
     "sell_back": {
-      "position_id": "0xd9d9664d8d5996d51a8aea5a199441e519d09b797ea4b2a370016b03ce5a4e11",
+      "position_id": "0x3ed76ac3c652512727d2a3aa1c2cc375ac802566c19ba51911e440972d224f82",
       "price": "18000000",
       "owner": "0x1111111111111111111111111111111111111111",
       "expiry": "1790452905",
@@ -214,17 +240,17 @@ that backs the position get `POSITION_TRANSFERRED`. The proceeds land in your va
   ([Limits and fees](/hyperliquid/limits-and-fees)).
 - A transfer pays all of `price`. `cashout_fee` is `0`.
 
-The SDK's `netCashout(bid, position)` computes it from the bid and the `position` of
-[Get position](/hyperliquid/api-reference/positions/get-position).
+Use `netCashout(bid, cashout)` with the RFQ response's `cashout`, or pass the `position` from
+[Get position](/hyperliquid/api-reference/positions/get-position) as the second argument.
 
 ## Settlement
 
-Automatic. Totalis settles every resolved position, then claims a win into your vault balance. Nothing
-to call or sign. `SETTLED_UNCLAIMED` is the short wait between the two.
+Totalis settles each position and claims any winnings on the vault in `vault_address`.
+For V1.1 proceeds, [check run_off](/hyperliquid/guides/vault-v2-upgrade#claim-earlier-vault-cash).
 
 | Position `status` | Meaning |
 | --- | --- |
-| `OPEN` | A leg is unresolved. You can cash out. |
+| `OPEN` | A leg is unresolved. Check `cashout_available` before requesting bids. |
 | `AWAITING_SETTLEMENT` | Resolved, or a leg lost; settlement has not landed. |
 | `SETTLED_UNCLAIMED` | A `WIN` with profit not yet claimed. |
 | `CLOSED` | Claimed (`CLAIM`), cashed out (`SELL_BACK`, to its maker or another maker), or settled with nothing to claim (`null`), per `reason`. |
@@ -235,27 +261,26 @@ to call or sign. `SETTLED_UNCLAIMED` is the short wait between the two.
 | `PARTIAL` | Pays less than the net stake. |
 | `LOSS` | Pays nothing. |
 | `EARLY_LOST` | A leg lost before the others resolved. Pays nothing. |
+| `REFUNDED` | V2 credits the net stake, capped at what the position could still pay. No profit or entry fee is returned. |
 
-Each leg's result is `result_numerator / result_denominator`. The position pays its `payout` times the
-product of its legs' results.
+For a position with a result on every leg, multiply `payout` by the product of the legs'
+`result_numerator / result_denominator` fractions.
 
 ### Cancelled, voided or tied markets
 
-On the current vault ([Get deployment](/hyperliquid/api-reference/deployment/get-deployment) `eip712_version` 1), a
-filled position keeps every leg. Totalis never drops a leg, reprices the others or refunds the stake because a
-market was cancelled, voided or tied. Each leg pays the result its market settles to on HyperCore: the value for
-`YES`, or one minus it for `NO`.
+V2 fixes `refund_after` in Unix seconds when you open the RFQ. After that cutoff the vault counts only
+results it recorded by the deadline. Ignore later market results when estimating the payout.
 
 | The leg's market | The position |
 | --- | --- |
 | Settles at 0.5, as some markets do on a cancellation or a tie | The leg multiplies the payout by 0.5. It is a fractional result, not a refund. |
 | Settles to zero for your side | Pays nothing, even while other legs are unresolved (`EARLY_LOST`). |
-| Never settles, or its result is removed before Totalis records it | The leg stays unresolved, and so does the position, unless another leg loses first (`EARLY_LOST`). There is no automatic refund or time limit. |
+| Returns `VOID` | Once the other legs resolve, V2 refunds the position unless it lost. |
+| Has no result recorded by `refund_after` | V2 refunds a position that the timely results leave undecided. A losing leg still loses. |
 | Changes its result after Totalis recorded it | The recorded result stands. |
 
 For example, a 100 USDC payout with two legs at 1 and one leg at 0.5 pays 50 USDC, before the profit fee. The
-product is rounded down once, to atomic USDC. The entry fee is never returned. While the position is `OPEN`, you can
-still [cash out](#cash-out) if a maker bids.
+product is rounded down once, to atomic USDC. The entry fee is never returned.
 
 ## Leg rules
 

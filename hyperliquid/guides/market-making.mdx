@@ -4,11 +4,7 @@ icon: 'chart-candlestick'
 description: 'Quote every RFQ, confirm accepted quotes before the deadline, back the positions from your maker vault, and buy cash-outs.'
 ---
 
-<Warning>
-Vault v2 replaces vault v1.1 on December 23, 2026 at 04:00 UTC. To keep quoting, update the SDK to 0.215.0 or later
-and open a maker on v2. You can open and fund it before the switch:
-[Upgrade to vault v2](/hyperliquid/guides/vault-v2-upgrade).
-</Warning>
+V1.1 maker keys return `401`. [Resume quoting on V2 and withdraw V1.1 collateral](/hyperliquid/guides/vault-v2-upgrade#makers).
 
 Any Totalis account can make markets. Your bot quotes the RFQs you want, confirms the fills takers accept, and
 backs them from your maker vault. You earn the difference between what you quote and what the outcomes are worth.
@@ -52,13 +48,13 @@ one wallet can do both jobs.
 
 ## Endpoints
 
-Every keyed route takes your quoting key, except Lower your collateral, which takes your collateral key.
+Use your V2 quoting key for the authenticated requests below.
 
 | Step | Endpoint or event |
 | --- | --- |
 | Check your capital | [`capital` frames](/hyperliquid/api-reference/websocket/maker#capital) on the maker channel, or [`GET /v1/makers/{maker_id}/capital`](/hyperliquid/api-reference/makers/get-maker-capital) |
 | Receive RFQs | `RFQ_CREATED` on the [maker channel](/hyperliquid/api-reference/websocket/maker) |
-| Read fees and the signing domain | [`GET /v1/deployment`](/hyperliquid/api-reference/deployment/get-deployment), no key |
+| Read the signing domain and default fees | [`GET /v1/deployment`](/hyperliquid/api-reference/deployment/get-deployment), no key |
 | Quote an entry or bid on a cash-out, or replace either | [`POST /v1/rfqs/{rfq_id}/quotes`](/hyperliquid/api-reference/quotes/create-quote) |
 | Pull a quote | [`DELETE /v1/quotes/{quote_id}`](/hyperliquid/api-reference/quotes/cancel-quote) |
 | Pull every quote not awaiting your answer | [`DELETE /v1/makers/{maker_id}/quotes`](/hyperliquid/api-reference/quotes/cancel-all-quotes) |
@@ -70,7 +66,6 @@ Every keyed route takes your quoting key, except Lower your collateral, which ta
 | Read the positions you back | [`GET /v1/me/positions`](/hyperliquid/api-reference/positions/list-positions) |
 | Read your fills and settlements | [`GET /v1/me/activity`](/hyperliquid/api-reference/account/list-activity) |
 | Read your quotes and their outcomes | [`GET /v1/makers/{maker_id}/quote-history`](/hyperliquid/api-reference/makers/list-quote-history) |
-| Lower your collateral | [`POST /v1/makers/{maker_id}/collateral-reductions`](/hyperliquid/guides/collateral#reduce-collateral) |
 
 [/mm](https://app.totalis.trade/mm) shows your maker's onboarding state, balances, keys, positions, quotes and
 performance. Use the [SDK](/hyperliquid/sdk/making) or API to trade and manage the maker.
@@ -88,7 +83,6 @@ controller. By default it also signs fills.
 | Controller | Signs in, approves maker API keys, sets the quote signer and withdraws maker collateral |
 | Quote signer | Signs each fill when the bot confirms an accepted quote |
 | Quoting API key (`ttk_`) | Authenticates maker reads, quotes, cancels and confirms. It cannot sign a fill. |
-| Collateral API key (`ttk_`, optional) | Requests [collateral reductions](/hyperliquid/guides/collateral#reduce-collateral) and submits the signed transaction |
 
 - **One wallet:** start with a [Totalis app account](#in-a-browser-once) or
   [a wallet your server holds](#a-wallet-your-server-holds).
@@ -199,7 +193,7 @@ The wallet key controls your maker's funds. Anyone who has it can withdraw them.
 ### Headless
 
 For the one-wallet setup, fund your wallet (step 2). Then `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) runs
-the rest: it signs in, opens and admits your maker, issues the quoting key (not the collateral key), makes the first
+the rest: it signs in, opens and admits your maker, issues the quoting key, makes the first
 deposit and starts a bot. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Rerun it with that set
 to resume. Each step skips what is done, and it deposits only while the maker vault is empty.
 
@@ -265,14 +259,12 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     The secret is shown once.
 
     ```ts
-    import { COLLATERAL_SCOPES, createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
+    import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
     import { toTotalisSigner } from "@totalis/hip4-client/signer";
 
     const keys = createApiKeyClient(environment, onSession);
     const owner = toTotalisSigner(wallet);
     const quoting = await issueApiKey(keys, owner, { maker: makerId, label: "Quoting bot", preset: "MAKER", expires_in_days: 90 });
-    // Only to lower your collateral; keep it apart from the quoting bot's.
-    const collateral = await issueApiKey(keys, owner, { maker: makerId, label: "Collateral", scopes: [...COLLATERAL_SCOPES], expires_in_days: 90 });
     ```
 
     A key stops working at its expiry: rotate it before then ([Manage keys](#manage-keys)). With
@@ -312,9 +304,9 @@ every update.
 
 Before you quote:
 
-- Read [Get deployment](/hyperliquid/api-reference/deployment/get-deployment) for the current fees, and price with
-  them. You send only the payout: Totalis adds the vault's current fees. If the fees change, Totalis withdraws
-  your standing quotes: [quote again](#quote).
+- Price `rfq.net_stake` with `rfq.settlement.fee_bps` and `rfq.settlement.taker_fee_bps`.
+  The RFQ keeps these rates even if deployment defaults change. Skip V2 requests missing `settlement`.
+  Pass the full RFQ to `maker.quote`.
 - Check your capital: the latest [`capital` frame](/hyperliquid/api-reference/websocket/maker#capital) if you
   subscribed with `capital`, otherwise a read. If `context.freshness` is not `CURRENT`, stop quoting until it is.
 
@@ -359,7 +351,7 @@ curl https://hip4-api.totalis.trade/v1/rfqs/$RFQ_ID/quotes \
 
 `payout` is what you pay if every leg wins, gross of the profit fee. It must be more than the RFQ's `stake`,
 and at most the maximum payout on [Limits](/hyperliquid/limits-and-fees). Totalis fills in every other term
-from the RFQ and the deployment. You sign nothing until you [confirm](#confirm) the exact terms a taker accepts.
+using the RFQ's settlement terms. You sign nothing until you [confirm](#confirm) the exact terms a taker accepts.
 
 A `payout` that could never fill returns `400 INVALID_REQUEST`, with `field_violations` naming `/payout`.
 
@@ -372,8 +364,7 @@ A `payout` that could never fill returns `400 INVALID_REQUEST`, with `field_viol
 - Your quote stays takeable until you replace or cancel it or the RFQ closes, unless Totalis withdraws it.
   Totalis keeps its terms fresh, which gives it a new `quote_id`. Cancelling any of its `quote_id`s cancels the
   live one.
-- Totalis withdraws your quote instead of renewing it if the deployment's fees change (quote again), or after a
-  [missed confirm](#missed-confirms).
+- A [missed confirm](#missed-confirms) withdraws your quotes.
 - Keep pricing an RFQ until `RFQ_ACCEPTED`, `RFQ_CANCELLED` or `RFQ_FAILED`. It stays open while its taker is
   connected. After the taker's stream drops, it closes with `RFQ_CANCELLED` a while after the disconnect, not at once
   ([Limits](/hyperliquid/limits-and-fees#rfqs-and-quotes)). `expires_at` on `RFQ_CREATED` is the
@@ -424,8 +415,9 @@ those before their `deadline`.
 
 ## Confirm
 
-`QUOTE_ACCEPTED` carries the exact terms, named by `kind`. Check them against what you quoted, and check your
-price and your capital still hold. Then sign them (`entry` as `Quote`, `sell_back` as `SellBack`, `transfer` as
+`QUOTE_ACCEPTED` carries the exact terms, named by `kind`. Check your price and capital again. For an entry,
+[match the ordered resolver legs, fees and refund cutoff](/hyperliquid/signing-without-sdk#check-the-terms)
+against the RFQ you priced. Sign the received terms (`entry` as `Quote`, `sell_back` as `SellBack`, `transfer` as
 `CashoutTransfer`) and answer with no `Idempotency-Key`:
 
 ```bash
@@ -488,16 +480,17 @@ Follow `operation_id` on `OPERATION_UPDATED`, since an `ACCEPTED` fill can still
 
     In both cases, answer pending acceptances before their `deadline` and before quoting those RFQs again.
 
-    Keep the `quote_id`s you created in durable storage, so a restarted bot confirms only terms it published.
+    Save the RFQ and the terms you priced in durable storage. A renewal changes `quote_id`.
+    Separate quoting and confirming processes need the same [published store](/hyperliquid/sdk/making#decline-with-a-last-look).
   </Accordion>
 </AccordionGroup>
 
 ## Cash-outs
 
-An owner can sell an open position before it settles. Totalis opens a cash-out RFQ: `RFQ_CREATED` with
-`kind: CASHOUT`, the `position_id`, its owner as `taker`, the `maker_id` that backs it, its `legs`, `net_stake`
-and `payout`. It reaches the maker that backs the position and every other maker that can buy it. The owner
-sees only the best bid.
+An owner can sell an `OPEN` position with `cashout_available: true`. Totalis sends `RFQ_CREATED` with
+`kind: CASHOUT`, the `position_id`, its owner as `taker`, the `maker_id` that backs it, `legs`, `resolver_legs`,
+`net_stake` and `payout`. The backing maker receives it. When transfers are allowed, other eligible makers
+can also bid.
 
 | You | Your bid is | You pay from | The position |
 | --- | --- | --- | --- |
@@ -505,7 +498,7 @@ sees only the best bid.
 | Do not back it | A transfer (`TRANSFER`) | The quote signer's own vault balance | Moves to the quote signer. Its original maker still backs it. |
 
 If the quote signer is an embedded Totalis app wallet, you receive only the cash-outs of positions you back.
-Otherwise you receive every cash-out. Totalis checks the signer, even when the controller is a different wallet.
+Totalis checks the signer, even when the controller is a different wallet.
 An owner whose account is withdraw-only can sell back but not transfer: other makers still receive its cash-out, but
 their bids on it are refused.
 
@@ -523,7 +516,7 @@ Totalis fills in the other terms (the position, its owner, the legs' state, an e
 bid takeable until the RFQ closes or you replace or cancel it. The exact terms arrive in `QUOTE_ACCEPTED` as
 `sell_back` or `transfer`: check them against what you priced, including `leg_state`, before you sign.
 
-- The owner sees the highest `price`. At the same price, a sell-back is shown before a transfer. The first bid
+- The owner sees the highest proceeds after fees. A tie favors a sell-back, then the earliest bid. The first bid
   is shown a short time after the RFQ opens ([Limits and fees](/hyperliquid/limits-and-fees)).
 - The Totalis app shows the owner no offer when every bid is late ([Limits](/hyperliquid/limits-and-fees)).
   Price and bid as soon as the RFQ arrives.
@@ -564,6 +557,7 @@ Only fund the [signer's vault balance](#your-vault-balance) if you control that 
 
 With the SDK, read the leg state with `maker.readCashoutPosition(rfq)` and pass it to `maker.bid`. The vault then
 refuses the sale if any leg changed after you priced ([`bid`](/hyperliquid/sdk/making#quote)).
+Without the SDK, [read the V2 Lens](/hyperliquid/signing-without-sdk#read-a-cash-out) with `rfq.resolver_legs`.
 
 - Price the open legs with the same model you quote entries with. Read each leg's book at a depth sized to the
   position's `payout`, not the top of the book or the mid.
@@ -583,6 +577,7 @@ win, `0` for a loss, or a fraction ([Settlement](/hyperliquid/guides/trading#set
 | Any leg loses | Keep the taker's net stake. |
 | Every leg wins | Pay `payout - net stake`. |
 | A leg resolves to a fraction | Pay `effective - net stake` if `effective` is at least the net stake (`WIN`). Otherwise keep `net stake - effective` (`PARTIAL`). |
+| V2 refunds the position | Return up to the net stake, capped by the remaining payout. Keep any difference. |
 | You buy it back | Pay `price - net stake` net ([Cash-outs](#cash-outs)). |
 | You buy another maker's position | The quote signer pays `price` and receives the settlement payout less the profit fee. |
 
@@ -596,9 +591,8 @@ your maker key. `settlement_kind` and each leg's result are on [Trading](/hyperl
 
 ## Collateral
 
-Each fill locks the position's worst case, `payout - net stake`, in your maker vault. Positions that cannot all
-win together can share that collateral once you run a collateral reduction. [Maker collateral](/hyperliquid/guides/collateral)
-has every capital field, how each step moves it, and how to reduce it.
+Each fill locks `payout - net_stake`. Collateral reductions are off. Size quotes from the current
+`MAKER_QUOTE` amount in [maker capital](/hyperliquid/guides/collateral#your-capital).
 
 ## Fund and withdraw
 
@@ -609,7 +603,6 @@ Use `await maker.controller()` with a maker API key, or `controllerTransactions(
 | --- | --- | --- |
 | Deposit | `approveUsdc(amount)`, then `deposit(amount)` | `vault_gross` grows ([Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital)). |
 | Withdraw | `withdraw(amount, to)` | USDC goes to `to` in the same transaction. Ask for at most the `MAKER_WITHDRAW` action in your capital. |
-| Lower your collateral | `maker.reduceCollateral({ signTransaction })` on the collateral key | [Reduce collateral](/hyperliquid/guides/collateral#reduce-collateral) |
 
 [Move maker funds](/hyperliquid/guides/collateral#move-maker-funds) has every vault call and its reverts.
 
@@ -759,13 +752,13 @@ a state you can't act on ([Compatibility](/hyperliquid/api-reference/introductio
 
 <CardGroup cols={2}>
   <Card title="Maker collateral" icon="vault" href="/hyperliquid/guides/collateral">
-    Capital, how fills move it, and collateral reduction.
+    Size quotes and withdraw free collateral.
   </Card>
   <Card title="Real time" icon="tower-broadcast" href="/hyperliquid/guides/realtime">
     Hold the maker channel and resume it without missing a fill.
   </Card>
   <Card title="TypeScript SDK" icon="code" href="/hyperliquid/sdk/making">
-    `createMaker`: quote, confirm and reduce collateral in a few lines.
+    Quote and confirm with `createMaker`.
   </Card>
   <Card title="Errors" icon="triangle-exclamation" href="/hyperliquid/errors#codes">
     Every code, and which to retry.

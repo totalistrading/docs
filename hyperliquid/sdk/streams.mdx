@@ -82,16 +82,18 @@ for await (const position of items(
 | --- | --- |
 | `totalis.spendableCash()`, `spendableCash(balance)` | `{ vault, wallet, total }`, the cash the SDK plans with, net of reserved cash. Each is `null` while unknown, never 0. |
 | `netPayout(quote)` | What a full win pays the user after the profit fee |
-| `netCashout(bid, position)` | What a cash-out bid pays the owner after the profit fee, from the bid and the `position` of `GET /v1/me/positions/{position_id}`, for its `net_stake` and `fee_bps`. A sell-back pays its `price` less the profit fee, and is `null` while `net_stake` is unknown. A transfer pays all of its `price`, with no fee. ([Cash out](/hyperliquid/guides/trading#cash-out)) |
+| `netCashout(bid, position)` | [Cash-out proceeds](/hyperliquid/guides/trading#cash-out) after fees. A sell-back returns `null` while `net_stake` is unknown. |
+| `bestNetBid(position, minProceeds?)` | Chooses the highest proceeds after fees, with an optional minimum in atomic USDC. |
 
-The fees these helpers apply come from the quote and the deployment. The current fees are on
-[Limits and fees](/hyperliquid/limits-and-fees).
+Both cash-out helpers use the original position's `fee_bps` and `net_stake`.
+You can pass the RFQ response's `cashout` in place of `position`.
 
 ## UI adapter
 
 `createUiAdapter(totalis, { onInvalidate, onCatalogStale })` gives a frontend, in any framework:
 
-- live quotes, with the best one picked, from `watchQuotes(rfqId, ({ quotes, best }) => ...)`
+- live quotes and the best bid from `watchQuotes(rfqId, listener, cashout)`. The listener receives
+  `{ quotes, best }`. Omit `cashout` for entries. Omitting it for cash-outs ranks bids by gross price.
 - the venue's time for display, as `serverNow`
 - account invalidations, to refresh a query cache
 - a catalog refresh, only when `catalog_generation` moves. Call `catalogLoaded(generation)` after each catalog load,

@@ -39,13 +39,23 @@ An error body carries a `code` and a `retry`. Branch on `code`, and follow `retr
 | HTTP | Meaning |
 | ---: | --- |
 | `400` | Malformed request |
-| `401` | Missing, invalid, expired or revoked key |
+| `401` | Missing, invalid, expired or revoked key. A V1.1 maker key always fails. [Issue a V2 key](/hyperliquid/guides/vault-v2-upgrade#makers) before retrying. |
 | `403` | Missing scope or permission |
 | `404` | Not found, not visible to this key, or no route matches the path (such as `/v1/nope`). A malformed id on a real route, such as `/v1/markets/abc`, is `400 INVALID_REQUEST`. |
 | `409` | Conflicts with current state |
 | `422` | A business or signature rule rejects it |
 | `429` | Rate limited. Always `BACKOFF`. |
 | `503` | A dependency is unavailable. Always `BACKOFF`. |
+
+### After a vault switch
+
+| Response | What to check |
+| --- | --- |
+| Acceptance `INSUFFICIENT_APPROVAL`, operation `INSUFFICIENT_CASH` | Your wallet's V2 allowance is short. A V1.1 approval cannot cover it. [Approve the V2 spender](/hyperliquid/guides/vault-v2-upgrade#approve-the-v2-spender) and request a new quote. |
+| `422 WRONG_AUTHORITY` | Refresh the deployment and quote. Check the signer against the taker wallet, its [active grant](/hyperliquid/agent-wallets#manage-vault-agents) or the maker's current quote signer. |
+| `409 INSUFFICIENT_BALANCE` | [Earlier vault cash](/hyperliquid/guides/vault-v2-upgrade#claim-earlier-vault-cash) cannot fund the RFQ. Check available cash before requesting a smaller stake. |
+| `503 FINANCIAL_ACTIONS_DISABLED` | Back off and check `combos_paused` on `GET /v1/chain-status`. Keep your key. |
+| `503 COLLATERAL_REDUCTION_UNAVAILABLE` | Reductions are off. Size quotes from [current capital](/hyperliquid/guides/collateral#your-capital). |
 
 ### Acceptance outcomes
 
