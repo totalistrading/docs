@@ -19,10 +19,10 @@ const totalis = createTotalis({
   signer: privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`),
 });
 
-// Markets open and close every day: pick one that can be a leg now, with a price on both sides.
+// Markets open and close every day: pick one that can be a leg now, with a fresh price on both sides.
 let leg: Leg | undefined;
 for await (const market of totalis.listMarkets({ combo: "OPEN", eligibility: "ENABLED" })) {
-  if (market.sides.every(({ reference }) => reference.availability === "AVAILABLE" && reference.chance != null)) {
+  if (market.sides.every(({ reference }) => reference.availability === "AVAILABLE" && reference.freshness === "FRESH" && reference.chance != null)) {
     leg = { outcome_id: market.outcome_id, side: "YES" };
     break;
   }
@@ -63,9 +63,9 @@ To store each signed message before it is sent, so a reload never signs twice, u
 ## Open a position
 
 ```ts
-// Legs from listMarkets, as in the quickstart: at most one per question.
+// `leg` from listMarkets, as in the quickstart. A Combo adds more, at most one per question.
 const opened = await totalis.openPosition({
-  legs: [first, second],
+  legs: [leg],
   stake: 25_000_000n, // 25 USDC
 });
 
@@ -441,7 +441,7 @@ const agent = privateKeyToAccount(generatePrivateKey()); // a fresh Hyperliquid 
 await approveHyperliquidAgent(wallet, network, agent.address, "my-bot");
 
 // Then the agent signs orders and cancels.
-const outcomeId = market.outcome_id; // a market from listMarkets; never a hard-coded ID
+const outcomeId = process.env.OUTCOME_ID!; // a current market's outcome_id from List markets, never a fixed ID
 const { signed, answer } = await placeSingle(agent, network, {
   outcomeId, side: "YES", buy: true, price: "0.42", shares: 100, tif: "Gtc",
 });

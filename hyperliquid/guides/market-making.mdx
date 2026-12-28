@@ -193,9 +193,10 @@ The wallet key controls your maker's funds. Anyone who has it can withdraw them.
 ### Headless
 
 For the one-wallet setup, run the steps below from your own machine with your exported wallet key
-(`TOTALIS_WALLET_KEY`). If you stop part way, start again at the first step not done: a wallet opens one maker,
-and a key you issued stays valid until it expires or you revoke it. Store the quoting key's secret as
-`TOTALIS_MAKER_KEY` when it is shown.
+(`TOTALIS_WALLET_KEY`). Store the quoting key's secret as `TOTALIS_MAKER_KEY` when it is shown. If you stop
+part way, check what is done before you go on, since a second key or deposit is not undone: `waitForMaker`
+returns the maker you opened, [list your keys](#manage-keys), and
+[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) shows the vault's balance.
 
 Then start a bot. `examples/node-bot.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) quotes entries and
 logs each cash-out RFQ it skips:
@@ -206,9 +207,10 @@ TOTALIS_ENVIRONMENT=production TOTALIS_MAKER_ID=... TOTALIS_MAKER_KEY=ttk_... TO
 ```
 
 To bid on cash-outs, call its `startBot` with a HyperEVM RPC as `chain` and a `bid(rfq, position)` priced by
-[Price a cash-out](#price-a-cash-out). `bid` also gets other makers' cash-outs: a bid on one
-[buys the position](#buy-a-position-another-maker-backs) with the quote signer's own balance. Pass when
-`rfq.maker_id` isn't yours unless you mean to buy.
+[Price a cash-out](#price-a-cash-out). With a Totalis app wallet as the quote signer, as here, `bid` gets only the
+cash-outs of positions you back. Any other signer also gets other makers' cash-outs, and a bid on one
+[buys the position](#buy-a-position-another-maker-backs) with that signer's own balance: pass when
+`rfq.maker_id` isn't yours unless you mean to buy ([Cash-outs](#cash-outs)).
 
 <Steps>
   <Step title="Sign in">
@@ -270,6 +272,7 @@ To bid on cash-outs, call its `startBot` with a HyperEVM RPC as `chain` and a `b
     const keys = createApiKeyClient(environment, onSession);
     const owner = toTotalisSigner(wallet);
     const quoting = await issueApiKey(keys, owner, { maker: makerId, label: "Quoting bot", preset: "MAKER", expires_in_days: 90 });
+    console.log(quoting.secret); // shown once: store it as TOTALIS_MAKER_KEY, then clear your terminal
     ```
 
     A key stops working at its expiry: rotate it before then ([Manage keys](#manage-keys)). With
