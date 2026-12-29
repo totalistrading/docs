@@ -87,6 +87,9 @@ const MAX_NET_STAKE = 100_000_000n; // skip RFQs above 100 USDC of net stake
 const BOOK_TTL_MS = 1_000; // reuse a Hyperliquid book read for 1 second when quoting
 const LAST_LOOK_TTL_MS = 250; // at most this old when re-pricing an accept
 
+// Print error messages only.
+process.on("uncaughtException", (error) => { console.error(String(error)); process.exit(1); });
+
 const maker = createMaker({
   environment: "production",
   apiKey: process.env.TOTALIS_MAKER_KEY!,
@@ -94,7 +97,7 @@ const maker = createMaker({
   signer: privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`),
   // Re-price at accept time, and decline if the price moved against you.
   lastLook: async (acceptance) => ((await stillGood(acceptance)) ? "CONFIRM" : "DECLINE"),
-  onConfirmError: (error, acceptance) => console.error("confirm failed", acceptance?.quote_id, error),
+  onConfirmError: (error, acceptance) => console.error("confirm failed", acceptance?.quote_id, String(error)),
 });
 
 // Hyperliquid books, read by coin: "#" + (10 * outcome_id + side), side 0 for YES and 1 for NO.
@@ -128,7 +131,7 @@ async function refreshMarkets() {
   for await (const market of maker.listMarkets()) next.set(market.outcome_id, market.native_question_id);
   questionOf = next;
 }
-setInterval(() => refreshMarkets().catch(console.error), 60_000);
+setInterval(() => refreshMarkets().catch((error) => console.error(String(error))), 60_000);
 
 function independent(legs: readonly Leg[]): boolean {
   const questions = legs.map((leg) => questionOf.get(leg.outcome_id));
@@ -157,7 +160,7 @@ async function refreshCapital() {
   const action = data?.actions.find((a) => a.action === "MAKER_QUOTE");
   quotable = data?.context.freshness === "CURRENT" && action?.available ? BigInt(action.available) : 0n;
 }
-setInterval(() => refreshCapital().catch(console.error), 5_000);
+setInterval(() => refreshCapital().catch((error) => console.error(String(error))), 5_000);
 
 async function quoteEntry(rfq: EntryRfq) {
   if (rfq.net_stake === undefined) return; // absent while the taker fee is unknown
@@ -188,7 +191,7 @@ maker.onRfq(
   async (rfq) => {
     if (rfq.kind === "ENTRY") await quoteEntry(rfq);
   },
-  (error) => console.error("rfq failed", error),
+  (error) => console.error("rfq failed", String(error)),
 );
 
 async function stop() {
