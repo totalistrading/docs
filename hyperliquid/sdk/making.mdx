@@ -200,19 +200,20 @@ answer.
 
 ## Manage collateral
 
-Reductions are off on V2. Skip `reduceCollateral`. The controller can withdraw free collateral in one
-transaction on [either vault](/hyperliquid/guides/collateral#move-maker-funds).
-
 | Function | Does |
 | --- | --- |
-| `await maker.controller()` | Builds `approveUsdc` and `deposit` for any funding wallet. The controller sends `withdraw`, `resetDiscount` and `setQuoteSigner(signerAddress)`. A new signer takes effect once mined, and the zero address stops all quoting. Don't send `requestWithdraw`, `executeWithdraw` or `cancelWithdraw`: they are for an earlier vault and revert on the current one. |
-| `await maker.buyer()` | Builds `approveUsdc` and `deposit` for any wallet funding the quote signer's own vault balance, and `withdraw` for the signer. `buyerTransactions(deployment, signerAddress)` builds the same calls without a maker key. |
+| `await maker.controller()` | Any wallet can send `approveUsdc` and `deposit`. The controller sends `withdraw`, `resetDiscount` and `setQuoteSigner(signerAddress)`. Signer changes apply once mined. The zero address stops quoting. [Withdraw](/hyperliquid/guides/collateral#move-maker-funds) in one call on either vault. `requestWithdraw`, `executeWithdraw` and `cancelWithdraw` revert on V2. |
+| `await maker.buyer()` | Any wallet can fund the quote signer's balance with `approveUsdc` and `deposit`. The signer sends `withdraw`. Use `buyerTransactions(deployment, signerAddress)` without a maker key. |
+| `maker.reduceCollateral({ signTransaction })` | Uses the collateral key to request a [V2 reduction](/hyperliquid/guides/collateral#reduce-collateral), follow the maker stream and submit the signed transaction if available. |
+
+`reduceCollateral()` returns `{ job, idempotencyKey, submitted }`. Without `signTransaction`, check `job.expiry`
+and sign `job.transaction` if present. [Submit it](/hyperliquid/api-reference/makers/submit-self-funded-transaction)
+immediately with the same `idempotencyKey`. The certificate expires 120 seconds after the book's block timestamp.
 
 ## Onboard headless
 
-`examples/onboard.mjs` uses **one wallet** for setup and trading. For a separate signer, run the steps below
-with the controller, then run [the bot](#a-minimal-bot) with the signer. The SDK builds vault transactions.
-The sending wallet broadcasts them and pays gas in HYPE.
+`examples/onboard.mjs` uses one wallet. With a separate signer, run setup with the controller and
+[the bot](#a-minimal-bot) with the signer. Your wallet sends the SDK's vault calls and pays gas in HYPE.
 
 ### Open the maker
 
@@ -227,10 +228,10 @@ The sending wallet broadcasts them and pays gas in HYPE.
 
 ### Issue the maker's keys
 
-`wallet` is the controller. Use the same `origin` you signed in from. In a browser, the browser sends `Origin` for you.
+`wallet` is the controller. Use your sign-in `origin`. Browsers send `Origin` automatically.
 
 ```ts
-import { createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
+import { COLLATERAL_SCOPES, createApiKeyClient, issueApiKey } from "@totalis/hip4-client/api-keys";
 import { toTotalisSigner } from "@totalis/hip4-client/signer";
 
 const keys = createApiKeyClient("production", {
@@ -245,6 +246,10 @@ const quoting = await issueApiKey(keys, owner, {
   preset: "MAKER", // QUOTING_BOT_SCOPES
   expires_in_days: 90, // 1 to 90, or 0 for no expiry; 30 when left out
 });
+const collateral = await issueApiKey(keys, owner, {
+  maker: makerId, label: "Collateral", expires_in_days: 90,
+  scopes: [...COLLATERAL_SCOPES, "rfq:read", "quote:read", "replay:read"],
+});
 ```
 
 | Function | Does |
@@ -254,6 +259,5 @@ const quoting = await issueApiKey(keys, owner, {
 | `listApiKeys(keys, { maker })` | Every key of the maker, oldest first, revoked and expired ones included |
 | `revokeApiKey(keys, keyId, { maker })` | Revokes a key at once. No signature. |
 
-Pass either `preset` or `scopes`, not both. `preset: "MAKER"` grants `QUOTING_BOT_SCOPES`, which move no vault
-money; give it to the quoting bot.
-[Scopes](/hyperliquid/authentication#scopes) has both maker scope sets and how a refused request reads.
+Use either `preset` or `scopes`. `MAKER` cannot request reductions. `reduceCollateral()` needs the extra
+stream scopes above. For API polling, use just [`COLLATERAL_SCOPES`](/hyperliquid/authentication#scopes).

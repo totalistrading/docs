@@ -1,19 +1,17 @@
 ---
 title: 'Maker collateral'
 icon: 'vault'
-description: 'Read maker capital, size quotes and withdraw free collateral. Collateral reductions are currently off.'
+description: 'Size quotes, reduce the collateral locked by open positions and withdraw free USDC.'
 ---
 
-Collateral reductions are off. Each fill locks `payout - net_stake`, even for positions that cannot win
-together. Size quotes from `MAKER_QUOTE` in [current capital](#your-capital). The controller can
-[withdraw](#move-maker-funds) up to `MAKER_WITHDRAW` directly, without a reduction.
+Each fill locks `payout - net_stake` in your maker vault. If you back both `YES` and `NO` on
+[the same outcome](#yes-and-no-of-one-outcome), a [collateral reduction](#reduce-collateral) can free USDC.
 
-<img className="block dark:hidden rounded-2xl" src="/images/pictures/hl-collateral-light.png" alt="Two positions on the same tournament, only one of which can win: backed one by one they lock 13,000, reduced they lock 8,000" />
-<img className="hidden dark:block rounded-2xl" src="/images/pictures/hl-collateral-dark.png" alt="Two positions on the same tournament, only one of which can win: backed one by one they lock 13,000, reduced they lock 8,000" />
+Say you lock 3,000 USDC for `YES` and 1,200 for `NO` on "BTC above 120,000 on October 31".
+At most one side can win in full. With full credit, you lock 3,000 USDC instead of 4,200.
 
-In the picture you back two positions on one tournament winner market, where only one team can win. Backed
-one by one they lock 13,000 USDC. A reduction would lower that to 8,000, the larger of the two
-([One tournament winner question](#one-tournament-winner-question) works it through).
+Size quotes from `MAKER_QUOTE` in [current capital](#your-capital). The controller can
+[withdraw](#move-maker-funds) up to `MAKER_WITHDRAW` without a reduction.
 
 ## Your capital
 
@@ -113,20 +111,16 @@ what it can cost you:
 
 ## Reduce collateral
 
-<Warning>
-The following steps apply only when reductions are enabled. On V2, skip this job.
-`503 COLLATERAL_REDUCTION_UNAVAILABLE` does not prevent quoting or withdrawing free collateral.
-</Warning>
+Request new reductions on V2. V1.1 releases locked collateral only as positions settle.
 
-A reduction certifies the gap between `gross_open` and the most your book can lose
-([What a reduction nets](#what-a-reduction-nets)) as your `discount`. You run it headless, and Totalis neither runs
-it for you nor pays its gas:
+Request a reduction with a separate maker key. A quoting-only key cannot request one.
 
-- The API calls use a maker key with the [maker collateral scopes](/hyperliquid/authentication#scopes)
-  (`COLLATERAL_SCOPES` in the SDK), not the quoting bot's key.
-- A wallet that holds HYPE signs the certificate transaction. Your maker wallet works.
+- If you poll the API, use [`COLLATERAL_SCOPES`](/hyperliquid/authentication#maker-routes):
+  `vault:read`, `vault:write` and `operations:submit`.
+- The SDK's `reduceCollateral()` follows the maker stream. [Add `rfq:read`, `quote:read` and `replay:read`](/hyperliquid/sdk/making#issue-the-maker%E2%80%99s-keys)
+  to those scopes.
 
-With the SDK, `reduceCollateral` runs all four steps below ([SDK](/hyperliquid/sdk/making#manage-collateral)):
+Any wallet with HYPE for gas can sign the transaction. Pass `signTransaction` to submit it automatically:
 
 ```ts
 import { createMaker } from "@totalis/hip4-client/maker";
@@ -148,8 +142,7 @@ const { job, submitted } = await maker.reduceCollateral({
 });
 ```
 
-`id` is `chain_id` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment). The collateral key
-holds `vault:read`, `vault:write` and `operations:submit`. Over the API, the same flow is:
+`id` is `chain_id` in [Get deployment](/hyperliquid/api-reference/deployment/get-deployment). To use the API directly:
 
 <Steps>
   <Step title="Start a job">
@@ -174,17 +167,19 @@ holds `vault:read`, `vault:write` and `operations:submit`. Over the API, the sam
   </Step>
   <Step title="Wait for the certificate">
     Follow `COLLATERAL_REDUCTION_UPDATED` on the maker channel, or poll
-    [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction), until
-    `status` is `DURABLE`. The job then holds a `transaction`: `to`, `data`, `value` and `chain_id`
-    for one call to the vault.
+    [Get collateral reduction](/hyperliquid/api-reference/makers/get-collateral-reduction).
+    Proceed only if `status` is `DURABLE` and `transaction` is present.
+    `NO_IMPROVEMENT` and `FAILED` end the job without a certificate.
   </Step>
   <Step title="Sign and submit it">
-    Sign that call as an EIP-1559 (type 2) transaction to the vault on this chain, with zero value and
-    exactly the job's calldata, from any wallet that holds HYPE for gas. Send it to
+    Check `expiry` in Unix seconds and submit right away. The V2 certificate expires 120 seconds
+    after the timestamp of the block where Totalis read your book. Part of that time has already
+    passed when you receive it.
+
+    Sign an EIP-1559 (type 2) transaction with the job's `chain_id`, `to`, `data` and zero `value`. Send it to
     [Submit self-funded transaction](/hyperliquid/api-reference/makers/submit-self-funded-transaction)
-    with the job's `operation_id` and the same `Idempotency-Key` that created the job, before the
-    job's `expiry`. Totalis checks the transaction matches the job and broadcasts it. It never holds
-    that wallet's key or picks its nonce.
+    with the job's `operation_id` and the same `Idempotency-Key` that created the job.
+    Totalis checks that the transaction matches the job and broadcasts it.
 
     ```bash
     curl https://hip4-api.totalis.trade/v1/makers/$MAKER_ID/operations/$OPERATION_ID/self-funded-transaction \
@@ -194,9 +189,9 @@ holds `vault:read`, `vault:write` and `operations:submit`. Over the API, the sam
       -d '{ "signed_transaction": "0x02f8d4..." }'
     ```
   </Step>
-  <Step title="Collect the headroom">
-    When the transaction lands, `MAKER_CAPITAL_UPDATED` follows. `discount` is higher,
-    `requirement` lower, and `free_collateral` higher by the same amount. No funds move.
+  <Step title="Check your capital">
+    After the transaction lands, [read your capital](#your-capital) to see how much USDC the reduction freed.
+    The funds stay in your maker vault.
   </Step>
 </Steps>
 
@@ -204,13 +199,14 @@ holds `vault:read`, `vault:write` and `operations:submit`. Over the API, the sam
 | --- | --- |
 | `QUEUED` | Waiting for `next_eligible_at`. |
 | `SOLVING` | Computing your book's worst case. |
-| `DURABLE` | The certificate is signed and `transaction` is ready. Your requirement drops only once it lands. |
-| `NO_IMPROVEMENT` | Your book has nothing to net. Nothing to submit. |
+| `DURABLE` | The certificate is signed. Check `transaction` and `expiry`. Your requirement can drop only once the transaction lands. |
+| `NO_IMPROVEMENT` | The job found no further discount. Nothing to submit. |
 | `FAILED` | No certificate. `reason` says why. Start a new job. |
 
 - One job runs per maker at a time. Creating another while one is open returns the open one.
 - A new discount only ever raises the old one. It never undoes a larger discount still in force.
 - New fills lock in full, and closing positions use the discount up ([After a reduction](#after-a-reduction)).
+- On `503 COLLATERAL_REDUCTION_UNAVAILABLE`, [back off](/hyperliquid/limits-and-fees#back-off) and retry later.
 
 ### Undo a discount
 
@@ -219,22 +215,12 @@ open position locks in full again. It can only raise your requirement, never low
 
 ## What a reduction nets
 
-A reduction finds the most your open positions can cost you at the same time, across every way your markets can
-resolve. At full credit, your `requirement` drops to that amount. The examples below assume a `floor_bps` of 0 and
-a reduction that lands its full credit ([After a reduction](#after-a-reduction)).
+A reduction offsets `YES` against `NO` on the same `outcome_id`, including [legs of different Combos](#combos).
+The credit appears as `discount`. `gross_open` stays the same. These examples assume `floor_bps` is 0
+and you get [full credit](#after-a-reduction).
 
 Each position costs at most its worst case, `payout - net stake`, the amount it adds to `gross_open`. A position
 that loses costs nothing. Its stake is already held in `stake_escrow`, so it never offsets another position's cost.
-
-Two positions net only when their markets are linked. Three links count:
-
-| Link | Why it nets |
-| --- | --- |
-| `YES` and `NO` of one outcome | Only one side can win. |
-| Named outcomes of one tournament winner question | At most one of them wins. |
-| A combo and any one of its legs | A combo pays only if every leg wins, so one losing leg voids it. |
-
-Every other pair of markets is independent: each can resolve either way, whatever the others do.
 
 ### YES and NO of one outcome
 
@@ -259,39 +245,9 @@ You back two positions on "BTC above 120,000 on October 31":
 The larger side is the requirement, and the smaller side is the credit. If the market resolves to a
 fraction, A pays part and B pays part, and together they still cost at most 3,000.
 
-### One tournament winner question
-
-A tournament winner question has one named outcome per team, and at most one of them wins. You back
-three positions on the same tournament:
-
-| Position | Taker holds | Worst case |
-| --- | --- | --- |
-| A | Team 1 `YES` | 8,000 |
-| B | Team 2 `YES` | 5,000 |
-| C | Team 3 `NO` | 2,000 |
-
-| Winner | A costs | B costs | C costs | Total |
-| --- | --- | --- | --- | --- |
-| Team 1 | 8,000 | 0 | 2,000 | 10,000 |
-| Team 2 | 0 | 5,000 | 2,000 | 7,000 |
-| Team 3 | 0 | 0 | 0 | 0 |
-| Another team, or no winner | 0 | 0 | 2,000 | 2,000 |
-
-| | Before the reduction | After |
-| --- | --- | --- |
-| `gross_open` | 15,000 | 15,000 |
-| `discount` | 0 | 5,000 |
-| `requirement` | 15,000 | 10,000 |
-
-The shortcut: add every `NO` worst case on the question, then add the largest `YES - NO` of any one
-outcome if it is above zero. Here that is `2,000 + (8,000 - 0) = 10,000`. The reduction always counts
-the case where none of the listed outcomes wins, so a team listed later cannot break the bound. The picture at
-the top of the page is this tournament with only A and B.
-
 ### Combos
 
-A combo never costs more than any one of its legs lets it. The reduction charges each combo to one of its legs,
-picking the legs that free the most, and nets those legs as above. You back two combos:
+Each Combo can net through one leg. Suppose you back these two Combos:
 
 | Position | Legs | Worst case |
 | --- | --- | --- |
@@ -311,8 +267,7 @@ Both are charged to "Lakers win": D to its `YES` leg, E to its `NO` leg.
 | `discount` | 0 | 2,500 |
 | `requirement` | 6,500 | 4,000 |
 
-A combo's other legs still decide whether it pays. They do not add to the bound. A combo leg on a
-tournament outcome nets with the rest of that tournament the same way a one-leg position does.
+The other legs still decide whether each Combo pays.
 
 ### What does not net
 
@@ -321,7 +276,7 @@ tournament outcome nets with the rest of that tournament the same way a one-leg 
 | Two different outcomes, such as "Lakers win" and "Chiefs win" | Both can win. |
 | A price ladder, such as "BTC above 110,000" and "BTC above 120,000" | Each market settles on its own and can settle to a fraction, so one result does not fix the other, even when the wording implies it. |
 | A spread or over/under, and the winner of the same game | They settle under different rules, such as when a game is abandoned. |
-| Outcomes Totalis cannot confirm belong to one tournament winner question | Without a confirmed single-winner question, each outcome backs on its own. |
+| Two teams in the same tournament winner market | Each team has a different `outcome_id`. Backing `YES` on both locks the full amount for each. |
 
 Treating linked markets as independent can only overstate your worst case. A reduction never lowers your
 requirement below what your book can actually lose.
@@ -342,14 +297,8 @@ cost you:
 | Loses | Its full worst case |
 | Is bought back (`SELL_BACK`) | Its full worst case |
 
-Take the tournament above, with `discount` at 5,000 and `requirement` at 10,000:
-
-| You buy back | `gross_open` | `discount` | `requirement` | What the rest can cost |
-| --- | --- | --- | --- | --- |
-| B (Team 2 `YES`) | 10,000 | 0 | 10,000 | 10,000, if Team 1 wins |
-| C (Team 3 `NO`) | 13,000 | 3,000 | 10,000 | 8,000, if Team 1 wins |
-
-After buying back C you lock 2,000 more than your book can lose, until your next reduction.
+In the [BTC example](#yes-and-no-of-one-outcome), buying back B removes its 1,200 USDC from
+`gross_open` and uses up the entire `discount`. You still need 3,000 USDC to back A.
 
 One reduction can land its full credit. Positions that close between the job's snapshot and its landing shrink
 what it adds, so a book that changed in between needs another reduction to reach its full credit. `requirement` never drops below the `floor_bps` share of `gross_open`.
