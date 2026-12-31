@@ -1,0 +1,164 @@
+---
+title: "totalis withdrawal status"
+sidebarTitle: "withdrawal status"
+description: "Show the withdrawal saved on this computer"
+---
+
+Show the last withdrawal this profile started on this computer, as saved: its terms and where it stood when a command last ran it. `totalis withdrawal continue` reads where it stands now.
+
+## Usage
+
+```bash
+totalis withdrawal status [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema withdrawal status` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis withdrawal status --json",
+  "type": "object",
+  "properties": {
+    "withdrawal": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "intent_id": {
+              "type": "string"
+            },
+            "destination": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "Where it goes"
+            },
+            "network": {
+              "enum": [
+                "HYPEREVM",
+                "HYPERCORE"
+              ]
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What reaches the destination, in USDC base units (10^-6)"
+            },
+            "fees": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "HYPERLIQUID_SEND",
+                      "HYPERLIQUID_ACTIVATION"
+                    ]
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$",
+                    "description": "USDC base units"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "amount"
+                ]
+              },
+              "description": "Hyperliquid's fees, taken on top"
+            },
+            "total": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What leaves your Cash, fees included, in USDC base units"
+            },
+            "started_at": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "OPEN",
+                "PAID",
+                "CLOSED"
+              ]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Why it closed with nothing paid, such as CANCELLED or NOT_SENT"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "step": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "CORE_SEND",
+                    "PAYOUT"
+                  ],
+                  "description": "The signed step in flight"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "withdrawal_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The payout's withdrawal ID, once admitted"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "intent_id",
+            "destination",
+            "network",
+            "amount",
+            "fees",
+            "total",
+            "started_at",
+            "state",
+            "reason",
+            "step",
+            "withdrawal_id"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "withdrawal"
+  ],
+  "description": "withdrawal is null when none is saved"
+}
+```
+
+</Accordion>

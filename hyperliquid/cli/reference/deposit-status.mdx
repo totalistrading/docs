@@ -1,0 +1,99 @@
+---
+title: "totalis deposit-status"
+sidebarTitle: "deposit-status"
+description: "Show a deposit from HyperCore"
+---
+
+Show the deposit this account last started from this computer. One not yet known to have moved is looked up in Hyperliquid's ledger; nothing is signed or sent. If it still hasn't moved, `totalis deposit-continue` sends the same signed bytes again (it can't land twice).
+
+## Usage
+
+```bash
+totalis deposit-status [<deposit-id>] [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<deposit-id>` | No | The deposit's ID, as `totalis deposit` printed it |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema deposit-status` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis deposit-status --json",
+  "type": "object",
+  "properties": {
+    "deposit": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "deposit_id": {
+              "type": "string",
+              "description": "Its ID, for 'totalis deposit-status'"
+            },
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC moved, in base units (10^-6)"
+            },
+            "setup_fee": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Hyperliquid's one-time setup fee on top, in USDC base units; 0 when none"
+            },
+            "stage": {
+              "enum": [
+                "SIGNED",
+                "SENT"
+              ],
+              "description": "SIGNED: not yet known to have moved; SENT: Hyperliquid moved it to the HyperEVM wallet"
+            },
+            "started_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "deposit_id",
+            "account",
+            "amount",
+            "setup_fee",
+            "stage",
+            "started_at"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "deposit"
+  ],
+  "description": "deposit is null when none is saved for this account on this computer"
+}
+```
+
+</Accordion>

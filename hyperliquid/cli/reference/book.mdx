@@ -1,0 +1,166 @@
+---
+title: "totalis book"
+sidebarTitle: "book"
+description: "Show the HyperCore order book for one side of a market"
+---
+
+Show the top of one side's order book on HyperCore, where singles trade: the best bids and asks, their sizes in shares, and the spread. Prices are what one share costs in USDC, between 0 and 1.
+
+## Usage
+
+```bash
+totalis book <leg> [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<leg>` | Yes | The market and side: &#60;market&#62;:&#60;side&#62;, for example 78421:YES or 78421:TOR |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--depth <levels>` | How many price levels to show on each side (default 5, at most 20) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+The YES book of market 78421:
+
+```bash
+totalis book 78421:YES
+```
+
+By name and side name, ten levels deep:
+
+```bash
+totalis book "wizards raptors:TOR" --depth 10
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema book` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis book --json",
+  "type": "object",
+  "properties": {
+    "outcome_id": {
+      "type": "string"
+    },
+    "side": {
+      "enum": [
+        "YES",
+        "NO"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "description": "The side's own name"
+    },
+    "coin": {
+      "type": "string",
+      "description": "The HyperCore coin"
+    },
+    "time": {
+      "type": "string",
+      "description": "When Hyperliquid read the book, ISO 8601"
+    },
+    "bids": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "px": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "Price per share in USDC, 0 to 1"
+          },
+          "sz": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "Shares at this price"
+          },
+          "n": {
+            "type": "integer",
+            "description": "Orders at this price"
+          }
+        },
+        "required": [
+          "px",
+          "sz",
+          "n"
+        ]
+      },
+      "description": "Best first, at most --depth"
+    },
+    "asks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "px": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "Price per share in USDC, 0 to 1"
+          },
+          "sz": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "Shares at this price"
+          },
+          "n": {
+            "type": "integer",
+            "description": "Orders at this price"
+          }
+        },
+        "required": [
+          "px",
+          "sz",
+          "n"
+        ]
+      },
+      "description": "Best first, at most --depth"
+    },
+    "spread": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "description": "Best ask less best bid; null when a side is empty"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "outcome_id",
+    "side",
+    "label",
+    "coin",
+    "time",
+    "bids",
+    "asks",
+    "spread"
+  ]
+}
+```
+
+</Accordion>

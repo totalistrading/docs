@@ -1,0 +1,89 @@
+---
+title: 'MCP server'
+icon: 'robot'
+description: 'Serve totalis commands as MCP tools for Claude Code, Codex, Cursor and other agents, with caps on what they may trade.'
+---
+
+`totalis mcp` serves the CLI's commands as MCP tools over stdio. Each tool runs a command under `--json` and answers
+with that command's JSON output, or a failure with the same `error` and `hint`. Tools run under the server's profile
+(`--profile` or `TOTALIS_PROFILE`), so log that profile in first.
+
+## Install it in a client
+
+```bash
+totalis mcp install claude                 # Claude Code: read tools only
+totalis mcp install codex --allow-trading --max-stake 10 --max-daily 50
+totalis mcp install cursor --dry-run       # print the entry and the file; write nothing
+```
+
+| Client | Config file it writes |
+| --- | --- |
+| `claude` (Claude Code) | `~/.claude.json`, under `mcpServers` |
+| `codex` | `~/.codex/config.toml`, under `[mcp_servers.totalis]` (or under `CODEX_HOME`) |
+| `cursor` | `~/.cursor/mcp.json` |
+
+Install keeps every other server in the file, and adds the flags you give it to the entry. Any other MCP client
+starts the server with `totalis mcp` and those flags.
+
+## Tools
+
+| Tools | Served |
+| --- | --- |
+| `whoami`, `markets`, `market`, `book`, `quote`, `positions`, `position`, `activity`, `orders`, `single_status`, `rewards`, `referrals`, `campaigns`, `balance`, `withdrawal_status`, `return_status`, `deployment` | Always |
+| `combo_open`, `single_buy`, `single_cancel` | With `--allow-trading` |
+| `cashout`, `single_sell` | With `--allow-trading` and `--allow-selling` |
+| Withdrawals, deposits, returns, approvals, `keys`, `login`, `logout`, `signer`, `config`, `api`, `watch`, following, `partner`, `maker` | Never |
+
+Tools never take `--key-file`, and `TOTALIS_PRIVATE_KEY` never reaches them. A signature only the main wallet can
+give asks in the browser, so the wallet never signs unattended.
+
+## Trading flags
+
+| Flag | What it does |
+| --- | --- |
+| `--allow-trading` | Serves the money tools that open Combos, buy singles and cancel orders. Needs `--max-stake` and `--max-daily` |
+| `--allow-selling` | With `--allow-trading`: also serves `cashout` and `single_sell` |
+| `--max-stake <usdc>` | The most one trade may stake |
+| `--max-daily <usdc>` | The most all trades may stake in a UTC day, counted per account |
+| `--markets <ids>` | The only markets money tools may trade, by ID, separated by commas |
+
+The profile's own `max-stake` applies too. A cash-out, a sale or a cancel stakes nothing, so only `--markets` bounds
+it. Only the person who starts the server can change these.
+
+## A money tool previews, then confirms
+
+<Steps>
+  <Step title="Preview">
+    The agent calls the tool without `confirm: true`. Nothing is signed: the answer is the preview and a
+    `preview_id`. The agent shows the preview to the person.
+  </Step>
+  <Step title="Confirm">
+    Once the person agrees, the agent calls the same tool with the same inputs, `confirm: true` and that
+    `preview_id`. It signs and sends, held to what the preview showed: a Combo pays no less than the previewed
+    quote, and a cash-out takes no bid below it.
+  </Step>
+</Steps>
+
+A preview is good for one confirm, by the same tool, inputs and account, within 5 minutes. Over MCP a single needs
+a `price`: market orders aren't served.
+
+| Error code | Means |
+| --- | --- |
+| `MCP_OVER_CAP` | Over `--max-stake`, `--max-daily` or the profile's `max-stake`. Exit code 6 |
+| `MCP_MARKET_NOT_ALLOWED` | A market outside `--markets`. Exit code 6 |
+| `PREVIEW_REQUIRED` | A confirm without a matching preview |
+
+The caps are checked on every preview and again just before signing.
+
+## Audit log
+
+Every money tool call is appended to `mcp-audit.log` beside the config file (`~/.config/totalis/mcp-audit.log`),
+readable only by you: its arguments, preview, result or error, idempotency key and request IDs. It never holds a
+key. A confirmed call is logged before it is signed. If that write fails, nothing is sent.
+
+<Warning>
+The caps hold only an agent that has no shell. An agent that can also run commands (Claude Code, Codex and Cursor
+can, unless you turn that off) can run `totalis withdraw --yes` or `totalis config set max-stake` under the same
+user and keychain. Give such an agent the MCP server only with its shell off or behind approval, or under a profile
+whose wallet holds only what you would let it lose.
+</Warning>

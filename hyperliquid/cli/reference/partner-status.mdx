@@ -1,0 +1,208 @@
+---
+title: "totalis partner status"
+sidebarTitle: "partner status"
+description: "Check your partner server key and show your terms and users"
+---
+
+Check that Totalis takes your partner server key, and show your partner ID, your fee-share terms, your users (wallets you admitted and the accounts they opened), the positions open through your codes, and what you are owed. Your frontends' origins and builder codes aren't readable with the server key: ask Totalis for them.
+
+## Usage
+
+```bash
+totalis partner status [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--server-key-file <path>` | Read the partner server key from this file, which only you may read (mode 0600), instead of the keychain |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Check the key and show your terms:
+
+```bash
+totalis partner status
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema partner status` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis partner status --json",
+  "type": "object",
+  "properties": {
+    "partner": {
+      "type": "string",
+      "description": "Your partner slug"
+    },
+    "as_of": {
+      "type": "string",
+      "description": "When the report was read, ISO 8601"
+    },
+    "server_key": {
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "const": true
+        },
+        "source": {
+          "enum": [
+            "keychain",
+            "file"
+          ]
+        }
+      },
+      "required": [
+        "accepted",
+        "source"
+      ]
+    },
+    "share_bps": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "description": "The share in force today, in basis points; null before your first terms"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "description": "First day these terms price, a UTC day (YYYY-MM-DD)"
+          },
+          "share_bps": {
+            "type": "integer",
+            "description": "Your share of total fees, in basis points"
+          }
+        },
+        "required": [
+          "effective_from",
+          "share_bps"
+        ]
+      },
+      "description": "Your terms, oldest first; each holds from its day until the next"
+    },
+    "users": {
+      "type": "object",
+      "properties": {
+        "admitted_wallets": {
+          "type": "integer",
+          "description": "Wallets you admitted"
+        },
+        "accounts": {
+          "type": "integer",
+          "description": "Totalis accounts your admissions created"
+        }
+      },
+      "required": [
+        "admitted_wallets",
+        "accounts"
+      ]
+    },
+    "open_positions": {
+      "type": "object",
+      "properties": {
+        "positions": {
+          "type": "integer"
+        },
+        "stake": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Their stake after the taker fee, in USDC base units (10^-6)"
+        }
+      },
+      "required": [
+        "positions",
+        "stake"
+      ],
+      "description": "Positions opened through your codes, open now"
+    },
+    "balance": {
+      "type": "object",
+      "properties": {
+        "share_bps": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "description": "Your current share of total fees, in basis points; null before your first terms"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Every fee charged on your positions, in USDC base units (10^-6)"
+        },
+        "unpriced_fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Fees charged before your first terms, which earn nothing, in USDC base units (10^-6)"
+        },
+        "accrued": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What you have earned, in USDC base units (10^-6)"
+        },
+        "paid": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What counts as paid, in USDC base units (10^-6)"
+        },
+        "owed": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "accrued less paid, in USDC base units (10^-6); negative after an overpayment"
+        }
+      },
+      "required": [
+        "share_bps",
+        "fees",
+        "unpriced_fees",
+        "accrued",
+        "paid",
+        "owed"
+      ],
+      "description": "All time"
+    }
+  },
+  "required": [
+    "partner",
+    "as_of",
+    "server_key",
+    "share_bps",
+    "terms",
+    "users",
+    "open_positions",
+    "balance"
+  ]
+}
+```
+
+</Accordion>

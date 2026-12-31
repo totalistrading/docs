@@ -1,0 +1,242 @@
+---
+title: "totalis single cancel"
+sidebarTitle: "single cancel"
+description: "Cancel resting single orders on Hyperliquid"
+---
+
+Cancel resting singles by the cloids they were placed with, or with --all every one (--outcome keeps to one market, or one side of it). The preview lists each order as Hyperliquid holds it now; your Hyperliquid agent signs the cancel.
+
+## Usage
+
+```bash
+totalis single cancel [<order>...] [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<order>...` | No | The orders to cancel, by cloid (0x and 32 hex digits) or Hyperliquid order ID, as `totalis orders` lists them |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--all` | Cancel every resting single |
+| `--outcome <market[:side]>` | With --all, only orders in this market, or on this side of it |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Cancel one order:
+
+```bash
+totalis single cancel 0x746f746c0000000000000000000000a1
+```
+
+Cancel every order in market 78421:
+
+```bash
+totalis single cancel --all --outcome 78421
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema single cancel` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis single cancel --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "orders": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "outcome_id": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "enum": [
+                      "YES",
+                      "NO"
+                    ]
+                  },
+                  "direction": {
+                    "enum": [
+                      "BUY",
+                      "SELL"
+                    ]
+                  },
+                  "price": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "The limit a share, in USDC"
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "Shares left on the book"
+                  },
+                  "oid": {
+                    "type": "integer",
+                    "description": "Hyperliquid's order ID"
+                  },
+                  "cloid": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-fA-F]*$",
+                        "description": "The client order ID; null for an order placed without one"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "outcome_id",
+                  "side",
+                  "direction",
+                  "price",
+                  "size",
+                  "oid",
+                  "cloid"
+                ]
+              }
+            },
+            "agent": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The Hyperliquid agent that signs"
+            },
+            "network": {
+              "enum": [
+                "Mainnet",
+                "Testnet"
+              ],
+              "description": "The Hyperliquid network"
+            }
+          },
+          "required": [
+            "orders",
+            "agent",
+            "network"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "canceled": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "outcome_id": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "enum": [
+                      "YES",
+                      "NO"
+                    ]
+                  },
+                  "direction": {
+                    "enum": [
+                      "BUY",
+                      "SELL"
+                    ]
+                  },
+                  "price": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "The limit a share, in USDC"
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "Shares left on the book"
+                  },
+                  "oid": {
+                    "type": "integer",
+                    "description": "Hyperliquid's order ID"
+                  },
+                  "cloid": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-fA-F]*$",
+                        "description": "The client order ID; null for an order placed without one"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "outcome_id",
+                  "side",
+                  "direction",
+                  "price",
+                  "size",
+                  "oid",
+                  "cloid"
+                ]
+              }
+            }
+          },
+          "required": [
+            "canceled"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

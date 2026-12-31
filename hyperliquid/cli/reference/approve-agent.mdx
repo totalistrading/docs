@@ -1,0 +1,158 @@
+---
+title: "totalis approve agent"
+sidebarTitle: "approve agent"
+description: "Approve a Hyperliquid agent key that signs your singles"
+---
+
+Make a fresh key on this computer and approve it on Hyperliquid as your account's agent, so singles are signed without your main wallet each time. An agent can place and cancel orders; it can't withdraw or transfer. The key goes in your OS keychain under this profile, replacing the one it had. Approving a name Hyperliquid already has for this account replaces that agent. Your main wallet signs: in the browser, or with --key-file or TOTALIS_PRIVATE_KEY.
+
+## Usage
+
+```bash
+totalis approve agent [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--name <label>` | The agent's name on Hyperliquid (default: the profile's agent's, or this computer and profile's as login names it); a profile with an agent keeps its name |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Replace this profile's Hyperliquid agent with a fresh key:
+
+```bash
+totalis approve agent
+```
+
+See what would be approved under a name of your own:
+
+```bash
+totalis approve agent --name trading-bot --dry-run
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema approve agent` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis approve agent --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The new agent key's address"
+            },
+            "name": {
+              "type": "string",
+              "description": "Its name on Hyperliquid"
+            },
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "network": {
+              "enum": [
+                "Mainnet",
+                "Testnet"
+              ],
+              "description": "The Hyperliquid network"
+            },
+            "replaces_profile_agent": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The profile's agent it replaces; null when it had none"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "agent",
+            "name",
+            "account",
+            "network",
+            "replaces_profile_agent"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "hyperliquid_agent": {
+              "type": "object",
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "address",
+                "name"
+              ]
+            }
+          },
+          "required": [
+            "hyperliquid_agent"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

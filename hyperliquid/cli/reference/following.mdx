@@ -1,0 +1,369 @@
+---
+title: "totalis following"
+sidebarTitle: "following"
+description: "List the traders you follow and your recent copied trades"
+---
+
+List the public traders this account follows, newest first, and the singles and Combos automatic copying made for it lately, if any. A trader who turned their profile off isn't listed while it's off. It reads with your login's key, no wallet prompt; with --key-file, or when not logged in, your main wallet signs in instead.
+
+## Usage
+
+```bash
+totalis following [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--trades <n>` | How many recent copied trades to show, 0 to 200 (default 10) |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+List who you follow:
+
+```bash
+totalis following
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema following` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis following --json",
+  "type": "object",
+  "properties": {
+    "follows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "followed_at": {
+            "type": "string"
+          },
+          "core": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Whether it copies automatically"
+              },
+              "sizing": {
+                "enum": [
+                  "FIXED",
+                  "RATIO"
+                ]
+              },
+              "size": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$",
+                "description": "FIXED: 10^-8 USDC per entry; RATIO: basis points of the trader's notional"
+              },
+              "max_per_trade": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$",
+                "description": "Cap on one copied entry, in 10^-8 USDC"
+              },
+              "max_open": {
+                "type": "integer"
+              },
+              "slippage_bps": {
+                "type": "integer"
+              },
+              "mirror_exits": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled",
+              "sizing",
+              "size",
+              "max_per_trade",
+              "max_open",
+              "slippage_bps",
+              "mirror_exits"
+            ],
+            "description": "How the follow copies singles (HyperCore orders)"
+          },
+          "combos": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Whether it copies automatically"
+              },
+              "sizing": {
+                "enum": [
+                  "FIXED",
+                  "RATIO"
+                ]
+              },
+              "size": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$",
+                "description": "FIXED: 10^-8 USDC per entry; RATIO: basis points of the trader's notional"
+              },
+              "max_per_trade": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$",
+                "description": "Cap on one copied entry, in 10^-8 USDC"
+              },
+              "max_open": {
+                "type": "integer"
+              },
+              "slippage_bps": {
+                "type": "integer"
+              },
+              "mirror_exits": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled",
+              "sizing",
+              "size",
+              "max_per_trade",
+              "max_open",
+              "slippage_bps",
+              "mirror_exits"
+            ],
+            "description": "How the follow copies Combos"
+          }
+        },
+        "required": [
+          "username",
+          "followed_at",
+          "core",
+          "combos"
+        ]
+      }
+    },
+    "copied_trades": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The trader's trade"
+              },
+              "leader": {
+                "type": "string",
+                "description": "The trader copied; absent once their profile is off"
+              },
+              "at": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string",
+                "description": "Absent while PENDING"
+              },
+              "mode": {
+                "enum": [
+                  "COPY",
+                  "COUNTER"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why a SKIPPED copy wasn't placed; present only then"
+              },
+              "outcome_id": {
+                "type": "string",
+                "description": "The HIP-4 outcome ID"
+              },
+              "side": {
+                "type": "string",
+                "description": "The side the account traded"
+              },
+              "kind": {
+                "enum": [
+                  "ENTRY",
+                  "REDUCE",
+                  "CLOSE",
+                  "EXIT"
+                ]
+              },
+              "leader_trade": {
+                "type": "object",
+                "properties": {
+                  "size": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "Shares the trader traded"
+                  },
+                  "price": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "The trader's average price per share, in USDC"
+                  }
+                },
+                "required": [
+                  "size",
+                  "price"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "COPIED",
+                  "PARTIAL",
+                  "SKIPPED",
+                  "FAILED"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "at",
+              "mode",
+              "outcome_id",
+              "side",
+              "kind",
+              "leader_trade",
+              "status"
+            ]
+          },
+          "description": "The newest copied singles, up to --trades; null where automatic copying isn't available"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "copied_combos": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The trader's trade"
+              },
+              "leader": {
+                "type": "string",
+                "description": "The trader copied; absent once their profile is off"
+              },
+              "at": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string",
+                "description": "Absent while PENDING"
+              },
+              "mode": {
+                "enum": [
+                  "COPY",
+                  "COUNTER"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why a SKIPPED copy wasn't placed; present only then"
+              },
+              "kind": {
+                "enum": [
+                  "ENTRY",
+                  "EXIT"
+                ]
+              },
+              "legs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "outcome_id": {
+                      "type": "string"
+                    },
+                    "side": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "outcome_id",
+                    "side"
+                  ]
+                }
+              },
+              "leader_trade": {
+                "type": "object",
+                "properties": {
+                  "position_id": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]*$",
+                    "description": "The trader's Combo"
+                  },
+                  "stake": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$"
+                  },
+                  "payout": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$"
+                  }
+                },
+                "required": [
+                  "position_id",
+                  "stake",
+                  "payout"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "PENDING",
+                  "COPIED",
+                  "SKIPPED",
+                  "FAILED"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "at",
+              "mode",
+              "kind",
+              "legs",
+              "leader_trade",
+              "status"
+            ]
+          },
+          "description": "The newest copied Combos, up to --trades; null where automatic copying isn't available"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "follows",
+    "copied_trades",
+    "copied_combos"
+  ]
+}
+```
+
+</Accordion>

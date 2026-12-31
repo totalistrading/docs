@@ -1,0 +1,440 @@
+---
+title: "totalis partner earnings"
+sidebarTitle: "partner earnings"
+description: "Show your fee-share accrual for a period, and your payouts"
+---
+
+Show the fees charged on positions opened through your codes in the period, what your share of them earned, and, all time, what you earned, were paid and are owed, with every payout. --period is a month (2026-10) or the last N days (30d, the default). Read-only: Totalis decides and signs payouts.
+
+## Usage
+
+```bash
+totalis partner earnings [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--period <month\|Nd>` | A month, 2026-10, or the last N days, 30d (default 30d) |
+| `--server-key-file <path>` | Read the partner server key from this file, which only you may read (mode 0600), instead of the keychain |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+The last 30 days:
+
+```bash
+totalis partner earnings
+```
+
+October, as JSON:
+
+```bash
+totalis partner earnings --period 2026-10 --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema partner earnings` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis partner earnings --json",
+  "type": "object",
+  "properties": {
+    "partner": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string",
+      "description": "The period's first day, a UTC day (YYYY-MM-DD)"
+    },
+    "to": {
+      "type": "string",
+      "description": "The day after the period, a UTC day (YYYY-MM-DD)"
+    },
+    "totals": {
+      "type": "object",
+      "properties": {
+        "positions": {
+          "type": "integer"
+        },
+        "stake_volume": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Gross stake accepted, before the taker fee, in USDC base units (10^-6)"
+        },
+        "taker_fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "USDC base units (10^-6)"
+        },
+        "winnings_fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "USDC base units (10^-6)"
+        },
+        "buyback_fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Cash-out fees, in USDC base units (10^-6)"
+        },
+        "total_fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "USDC base units (10^-6)"
+        },
+        "cashouts": {
+          "type": "integer"
+        },
+        "cashout_volume": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "USDC base units (10^-6)"
+        },
+        "active_traders": {
+          "type": "integer",
+          "description": "Distinct accounts that traded: in totals, distinct over the whole period, not the sum of the days"
+        },
+        "new_accounts": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "positions",
+        "stake_volume",
+        "taker_fees",
+        "winnings_fees",
+        "buyback_fees",
+        "total_fees",
+        "cashouts",
+        "cashout_volume",
+        "active_traders",
+        "new_accounts"
+      ],
+      "description": "The whole period: the days added up, but active_traders counts distinct accounts across it"
+    },
+    "accrued": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$",
+      "description": "What the period's fees earned, in USDC base units (10^-6)"
+    },
+    "unpriced_fees": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$",
+      "description": "The period's fees charged before your first terms, which earn nothing, in USDC base units (10^-6)"
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "description": "First day these terms price, a UTC day (YYYY-MM-DD)"
+          },
+          "share_bps": {
+            "type": "integer"
+          },
+          "fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "The period's fees under these terms, in USDC base units (10^-6)"
+          },
+          "accrued": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "What they earned, rounded down, in USDC base units (10^-6)"
+          }
+        },
+        "required": [
+          "effective_from",
+          "share_bps",
+          "fees",
+          "accrued"
+        ]
+      },
+      "description": "Each terms period with fees in the period"
+    },
+    "balance": {
+      "type": "object",
+      "properties": {
+        "share_bps": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "description": "Your current share of total fees, in basis points; null before your first terms"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Every fee charged on your positions, in USDC base units (10^-6)"
+        },
+        "unpriced_fees": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Fees charged before your first terms, which earn nothing, in USDC base units (10^-6)"
+        },
+        "accrued": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What you have earned, in USDC base units (10^-6)"
+        },
+        "paid": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What counts as paid, in USDC base units (10^-6)"
+        },
+        "owed": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "accrued less paid, in USDC base units (10^-6); negative after an overpayment"
+        }
+      },
+      "required": [
+        "share_bps",
+        "fees",
+        "unpriced_fees",
+        "accrued",
+        "paid",
+        "owed"
+      ],
+      "description": "All time"
+    },
+    "days": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "The day, a UTC day (YYYY-MM-DD)"
+          },
+          "share_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "description": "The terms in force; null before your first"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "positions": {
+            "type": "integer"
+          },
+          "stake_volume": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Gross stake accepted, before the taker fee, in USDC base units (10^-6)"
+          },
+          "taker_fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "USDC base units (10^-6)"
+          },
+          "winnings_fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "USDC base units (10^-6)"
+          },
+          "buyback_fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Cash-out fees, in USDC base units (10^-6)"
+          },
+          "total_fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "USDC base units (10^-6)"
+          },
+          "cashouts": {
+            "type": "integer"
+          },
+          "cashout_volume": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "USDC base units (10^-6)"
+          },
+          "active_traders": {
+            "type": "integer",
+            "description": "Distinct accounts that traded: in totals, distinct over the whole period, not the sum of the days"
+          },
+          "new_accounts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "share_bps",
+          "positions",
+          "stake_volume",
+          "taker_fees",
+          "winnings_fees",
+          "buyback_fees",
+          "total_fees",
+          "cashouts",
+          "cashout_volume",
+          "active_traders",
+          "new_accounts"
+        ]
+      },
+      "description": "Each day with activity, oldest first"
+    },
+    "payouts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "payout_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "description": "First day it is for, a UTC day (YYYY-MM-DD)"
+          },
+          "period_end": {
+            "type": "string",
+            "description": "Last day it is for, inclusive, a UTC day (YYYY-MM-DD)"
+          },
+          "payout_address": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]*$"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "What Totalis approved, in USDC base units (10^-6)"
+          },
+          "counted": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "What it counts as paid, in USDC base units (10^-6)"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "SETTLED",
+              "CANCELLED"
+            ]
+          },
+          "queued_at": {
+            "type": "string",
+            "description": "ISO 8601"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transfers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "transaction_hash": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$"
+                },
+                "outcome": {
+                  "enum": [
+                    "PENDING",
+                    "LANDED",
+                    "DEAD"
+                  ]
+                },
+                "moved": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What it paid once landed, in USDC base units (10^-6)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "description": "ISO 8601"
+                },
+                "resolved_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "ISO 8601"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "transaction_hash",
+                "outcome",
+                "moved",
+                "recorded_at",
+                "resolved_at"
+              ]
+            }
+          }
+        },
+        "required": [
+          "payout_id",
+          "period_start",
+          "period_end",
+          "payout_address",
+          "amount",
+          "counted",
+          "status",
+          "queued_at",
+          "closed_at",
+          "transfers"
+        ]
+      },
+      "description": "Every payout to you, newest first"
+    }
+  },
+  "required": [
+    "partner",
+    "from",
+    "to",
+    "totals",
+    "accrued",
+    "unpriced_fees",
+    "terms",
+    "balance",
+    "days",
+    "payouts"
+  ]
+}
+```
+
+</Accordion>

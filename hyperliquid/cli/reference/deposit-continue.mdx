@@ -1,0 +1,162 @@
+---
+title: "totalis deposit-continue"
+sidebarTitle: "deposit-continue"
+description: "Send a saved deposit from HyperCore again"
+---
+
+Send the deposit this account last started from this computer again: the same signed bytes, so nothing is signed and it can't land twice. It's settled from Hyperliquid's answer or its ledger. One that never went through is closed so you can deposit again.
+
+## Usage
+
+```bash
+totalis deposit-continue [<deposit-id>] [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<deposit-id>` | No | The deposit's ID, as `totalis deposit` printed it |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema deposit-continue` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis deposit-continue --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "deposit_id": {
+              "type": "string",
+              "description": "Its ID, for 'totalis deposit-status'"
+            },
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC moved, in base units (10^-6)"
+            },
+            "setup_fee": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Hyperliquid's one-time setup fee on top, in USDC base units; 0 when none"
+            },
+            "stage": {
+              "enum": [
+                "SIGNED",
+                "SENT"
+              ],
+              "description": "SIGNED: not yet known to have moved; SENT: Hyperliquid moved it to the HyperEVM wallet"
+            },
+            "started_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "deposit_id",
+            "account",
+            "amount",
+            "setup_fee",
+            "stage",
+            "started_at"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "deposit_id": {
+              "type": "string",
+              "description": "Its ID, for 'totalis deposit-status'"
+            },
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC moved, in base units (10^-6)"
+            },
+            "setup_fee": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Hyperliquid's one-time setup fee on top, in USDC base units; 0 when none"
+            },
+            "stage": {
+              "enum": [
+                "SIGNED",
+                "SENT"
+              ],
+              "description": "SIGNED: not yet known to have moved; SENT: Hyperliquid moved it to the HyperEVM wallet"
+            },
+            "started_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "deposit_id",
+            "account",
+            "amount",
+            "setup_fee",
+            "stage",
+            "started_at"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

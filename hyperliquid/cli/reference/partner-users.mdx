@@ -1,0 +1,117 @@
+---
+title: "totalis partner users"
+sidebarTitle: "partner users"
+description: "List the traders on your codes, with their volume"
+---
+
+List each wallet that traded on a position opened through your builder codes in the range, with the positions it opened, their stake after the taker fee, the fees its trades paid and its cash-outs, biggest stake first. --since sets the range's first UTC day (default: the last 30 days); it reaches back at most 366 days. Wallets you admitted that haven't traded aren't listed: `totalis partner status` counts them.
+
+## Usage
+
+```bash
+totalis partner users [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--since <day\|Nd>` | First UTC day, 2026-10-01, or the last N days, 30d (default 30d) |
+| `--server-key-file <path>` | Read the partner server key from this file, which only you may read (mode 0600), instead of the keychain |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Traders in the last 30 days:
+
+```bash
+totalis partner users
+```
+
+Since October 1st, as JSON:
+
+```bash
+totalis partner users --since 2026-10-01 --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema partner users` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis partner users --json",
+  "type": "object",
+  "properties": {
+    "from": {
+      "type": "string",
+      "description": "The range's first day, a UTC day (YYYY-MM-DD)"
+    },
+    "to": {
+      "type": "string",
+      "description": "The day after the range, a UTC day (YYYY-MM-DD)"
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "wallet": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]*$"
+          },
+          "positions": {
+            "type": "integer",
+            "description": "Positions it opened in the range"
+          },
+          "stake": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Their stake after the taker fee, in USDC base units (10^-6)"
+          },
+          "fees": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "The fees its trades paid, in USDC base units (10^-6)"
+          },
+          "cashouts": {
+            "type": "integer"
+          },
+          "last_fill_at": {
+            "type": "string",
+            "description": "Its last trade in the range, ISO 8601"
+          }
+        },
+        "required": [
+          "wallet",
+          "positions",
+          "stake",
+          "fees",
+          "cashouts",
+          "last_fill_at"
+        ]
+      },
+      "description": "Biggest stake first"
+    }
+  },
+  "required": [
+    "from",
+    "to",
+    "users"
+  ]
+}
+```
+
+</Accordion>

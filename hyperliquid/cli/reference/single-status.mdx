@@ -1,0 +1,162 @@
+---
+title: "totalis single status"
+sidebarTitle: "single status"
+description: "Show what became of an IOC single, settling it from the evidence"
+---
+
+Show an IOC single this account placed from this computer by its intent ID, or with none, every one not yet settled. One whose answer was lost is settled from Hyperliquid's order status and Totalis's record of the order book. Nothing is signed or sent.
+
+## Usage
+
+```bash
+totalis single status [<intent-id>] [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<intent-id>` | No | The order's intent ID, as `totalis single buy` or 'sell' printed it |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema single status` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis single status --json",
+  "type": "object",
+  "properties": {
+    "singles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "intent_id": {
+            "type": "string",
+            "description": "The order's intent ID"
+          },
+          "cloid": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]*$"
+          },
+          "outcome_id": {
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "YES",
+              "NO"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "size": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "Whole shares"
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "description": "The limit a share, in USDC"
+          },
+          "recorded_at": {
+            "type": "string",
+            "description": "When it was placed, ISO 8601"
+          },
+          "settled": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "filled",
+                      "none",
+                      "unprovable"
+                    ],
+                    "description": "filled; none: nothing filled; unprovable: no order under its cloid, but Hyperliquid's history can't rule it out"
+                  },
+                  "shares": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "filled: shares filled"
+                  },
+                  "average_price": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                        "description": "filled: average price a share"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "enum": [
+                      "REFUSED",
+                      "UNFILLED",
+                      "ABSENT",
+                      "NOT_SENT",
+                      "GAP",
+                      "UNCOVERED"
+                    ],
+                    "description": "none: why nothing filled; unprovable: why it can't be ruled out"
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "REFUSED: Hyperliquid's words"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "description": "What became of it; null while it isn't settled and may have traded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "intent_id",
+          "cloid",
+          "outcome_id",
+          "side",
+          "direction",
+          "size",
+          "price",
+          "recorded_at",
+          "settled"
+        ]
+      }
+    }
+  },
+  "required": [
+    "singles"
+  ]
+}
+```
+
+</Accordion>

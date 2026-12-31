@@ -1,0 +1,217 @@
+---
+title: "totalis activity"
+sidebarTitle: "activity"
+description: "List what happened on your account: trades, deposits, payouts"
+---
+
+List your account's activity, newest first: deposits and withdrawals, Combos opened, cashed out, settled and claimed, and HyperCore fills. Each row's effects are the balance changes it made, by where the money sits: wallet, vault, core spot and so on. Effects in different places don't add up to income: a move from wallet to vault shows as both.
+
+## Usage
+
+```bash
+totalis activity [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--since <time>` | Keep activity from a date, a UTC time or a time ago (6h, 2d) |
+| `--type <kind>` | Keep one kind: deposit, withdrawal, internal_transfer, accept, cashout, position_transfer, settlement, claim, fill, order, credit, conversion, funding, fee, correction, refund |
+| `--limit <n>` | Items per page, 1 to 200 (default 50) |
+| `--cursor <cursor>` | Resume from the cursor an earlier page printed |
+| `--all` | Read every page and print one JSON object per line (NDJSON) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+The last week:
+
+```bash
+totalis activity --since 7d
+```
+
+Every settlement, one JSON object per line:
+
+```bash
+totalis activity --type settlement --all > settlements.ndjson
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema activity` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis activity --json",
+  "type": "object",
+  "properties": {
+    "activity": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "Pass to --cursor to read the next page; null on the last one"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "activity",
+    "next_cursor"
+  ],
+  "description": "One page. With --all: each item ($defs.item) on its own line (NDJSON) instead.",
+  "$defs": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "activity_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "DEPOSIT",
+            "WITHDRAWAL",
+            "INTERNAL_TRANSFER",
+            "ACCEPT",
+            "CASHOUT",
+            "POSITION_TRANSFER",
+            "SETTLEMENT",
+            "CLAIM",
+            "FILL",
+            "ORDER",
+            "CREDIT",
+            "CONVERSION",
+            "FUNDING",
+            "FEE",
+            "CORRECTION",
+            "REFUND"
+          ]
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "UNKNOWN",
+            "COMMITTED",
+            "FAILED",
+            "REVERTED",
+            "CORRECTED"
+          ],
+          "description": "FAILED and REVERTED took no effect"
+        },
+        "description_code": {
+          "type": "string",
+          "description": "What happened, as a code: CASHOUT_SOLD, DEPOSIT_CREDITED and so on"
+        },
+        "occurred_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601; null when unknown"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recorded_at": {
+          "type": "string",
+          "description": "ISO 8601"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "object",
+                "properties": {
+                  "symbol": {
+                    "type": "string"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "description": "delta is in 10^-decimals of the asset"
+                  }
+                },
+                "required": [
+                  "symbol",
+                  "decimals"
+                ]
+              },
+              "bucket": {
+                "type": "string",
+                "description": "Where the balance changed: WALLET, VAULT, CORE_SPOT and so on"
+              },
+              "delta": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$",
+                "description": "The change, signed, in 10^-decimals of the asset"
+              }
+            },
+            "required": [
+              "asset",
+              "bucket",
+              "delta"
+            ]
+          },
+          "description": "The balance changes it made; effects in different buckets don't add up to income"
+        },
+        "position_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The positions it touched"
+        },
+        "operation_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "transaction_hashes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "activity_id",
+        "kind",
+        "status",
+        "description_code",
+        "occurred_at",
+        "recorded_at",
+        "effects",
+        "position_ids",
+        "operation_ids",
+        "transaction_hashes"
+      ]
+    }
+  }
+}
+```
+
+</Accordion>

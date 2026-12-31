@@ -1,0 +1,314 @@
+---
+title: "totalis market"
+sidebarTitle: "market"
+description: "Show one market: its sides, prices, start and status"
+---
+
+Show one market by outcome ID, or by a name that picks exactly one: each side's name, chance, best bid and ask, and whether singles and Combos are open on it.
+
+## Usage
+
+```bash
+totalis market <market> [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<market>` | Yes | Outcome ID, or words from its title |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+One market by ID:
+
+```bash
+totalis market 78421
+```
+
+By name, as JSON:
+
+```bash
+totalis market "wizards raptors" --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema market` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis market --json",
+  "type": "object",
+  "properties": {
+    "market": {
+      "type": "object",
+      "properties": {
+        "outcome_id": {
+          "type": "string",
+          "description": "The market's ID: what a leg names, as <outcome_id>:<side>"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ACTIVE",
+            "CLOSED",
+            "UNSUPPORTED"
+          ]
+        },
+        "eligibility": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "ENABLED",
+                "DISABLED"
+              ],
+              "description": "ENABLED: open for new singles"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why not, when DISABLED"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "combo": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ],
+              "description": "OPEN: a Combo may include it now"
+            },
+            "closes_at": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "When Combos close to it, in Unix seconds"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why it's closed"
+            },
+            "opens_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "When it opens to Combos, in Unix seconds; null when unknown"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "side": {
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              "coin": {
+                "type": "string",
+                "description": "The HyperCore coin its singles trade as"
+              },
+              "reference": {
+                "type": "object",
+                "properties": {
+                  "availability": {
+                    "enum": [
+                      "AVAILABLE",
+                      "UNAVAILABLE"
+                    ]
+                  },
+                  "scale": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$",
+                    "description": "What the values below are over"
+                  },
+                  "chance": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+$",
+                        "description": "The side's chance, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "best_bid": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+$",
+                        "description": "Best bid per share, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "best_ask": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+$",
+                        "description": "Best ask per share, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "last_trade": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+$",
+                        "description": "Last trade per share, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "availability"
+                ]
+              }
+            },
+            "required": [
+              "side",
+              "coin",
+              "reference"
+            ]
+          }
+        },
+        "category": {
+          "description": "The category, as Totalis names it"
+        },
+        "dates": {
+          "description": "Start and result times, or null"
+        },
+        "question_title": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The question it answers, such as \"2026/2027 English Premier League winner\"; listed when another market shares its title, null when unread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "outcome_id",
+        "title",
+        "status",
+        "eligibility",
+        "combo",
+        "sides"
+      ]
+    },
+    "question": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "native_question_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "native_question_id"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "side": {
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "The side's own name, such as a team; null when it can't be named"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "side",
+              "label"
+            ]
+          }
+        }
+      },
+      "required": [
+        "sides"
+      ]
+    }
+  },
+  "required": [
+    "market",
+    "question",
+    "metadata"
+  ]
+}
+```
+
+</Accordion>

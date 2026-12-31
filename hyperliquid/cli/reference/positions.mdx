@@ -1,0 +1,515 @@
+---
+title: "totalis positions"
+sidebarTitle: "positions"
+description: "List your Combos and singles with stake, value and P&L"
+---
+
+List your positions, newest first: Combos from the Totalis vault and singles held on HyperCore. Stake is what you paid. For an open single, Value is what its shares are worth at the market's mark now; for a closed position it is what it paid you, net of fees. To win is what an open position pays if it wins, after the profit fee. An open Combo has no value until a maker bids for it: `totalis position <id>` shows a cash-out bid when one is open.
+
+## Usage
+
+```bash
+totalis positions [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--open` | Keep open positions (Combos awaiting settlement included) |
+| `--settled` | Keep settled, cashed out and closed positions |
+| `--market <market>` | Keep positions on one market (an outcome ID or words from its title) |
+| `--kind <kind>` | Keep one kind: combo or single |
+| `--limit <n>` | Items per page, 1 to 200 (default 50) |
+| `--cursor <cursor>` | Resume from the cursor an earlier page printed |
+| `--all` | Read every page and print one JSON object per line (NDJSON) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+What you hold now:
+
+```bash
+totalis positions --open
+```
+
+Every Combo you ever opened, one JSON object per line:
+
+```bash
+totalis positions --kind combo --all > combos.ndjson
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema positions` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis positions --json",
+  "type": "object",
+  "properties": {
+    "positions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "Pass to --cursor to read the next page; null on the last one"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "positions",
+    "next_cursor"
+  ],
+  "description": "One page. With --all: each item ($defs.item) on its own line (NDJSON) instead.",
+  "$defs": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "combo",
+            "single"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "A Combo's position ID (for 'totalis position' and 'totalis cashout'), or a single's <outcome_id>/<episode>"
+        },
+        "legs": {
+          "type": "string",
+          "description": "Its legs, short: 78421:YES +2"
+        },
+        "status": {
+          "type": "string",
+          "description": "Its status in words: \"open\", \"closed, win\", \"closed, cashed out\""
+        },
+        "asset": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The asset its amounts are in: USDC for a Combo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stake": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "What you paid, in dollars of asset (\"12.5\"); null when unknown"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Closed: what it paid you, net of fees. Open single: what its shares are worth at the mark now. Open Combo: null until a maker bids (see 'totalis position'), in dollars of asset (\"12.5\"); null when unknown"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_win": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Open: what it pays if it wins, after the profit fee; null once closed, in dollars of asset (\"12.5\"); null when unknown"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pnl": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "value less stake; null while open for a Combo, in dollars of asset (\"12.5\"); null when unknown"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opened_at": {
+          "type": "string",
+          "description": "ISO 8601"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "position_id": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "0x and 64 hex digits: what 'totalis position' and 'totalis cashout' take"
+                },
+                "status": {
+                  "enum": [
+                    "OPEN",
+                    "AWAITING_SETTLEMENT",
+                    "SETTLED_UNCLAIMED",
+                    "CLOSED"
+                  ],
+                  "description": "OPEN and AWAITING_SETTLEMENT are still held"
+                },
+                "reason": {
+                  "enum": [
+                    "CLAIM",
+                    "SELL_BACK",
+                    null
+                  ],
+                  "description": "How a CLOSED one closed: SELL_BACK is a cash-out"
+                },
+                "settlement_kind": {
+                  "enum": [
+                    "LOSS",
+                    "PARTIAL",
+                    "WIN",
+                    "EARLY_LOST",
+                    "REFUNDED",
+                    null
+                  ]
+                },
+                "cashout_available": {
+                  "type": "boolean",
+                  "description": "Whether makers may be asked to buy it back now ('totalis cashout')"
+                },
+                "golden": {
+                  "type": "boolean",
+                  "description": "A free (Golden) Combo"
+                },
+                "fee_bps": {
+                  "type": "integer",
+                  "description": "The profit fee on winnings, in basis points"
+                },
+                "acquisition_cost": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What you paid for it, entry fee included, in USDC base units (10^-6); null when unknown"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "net_stake": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "The stake the vault holds, after the entry fee, in USDC base units (10^-6); null when unknown"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "payout": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What it pays if every leg wins, before the profit fee, in USDC base units (10^-6); null when unknown"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "settlement_payout": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What settlement paid, before the profit fee, in USDC base units (10^-6); null when unknown"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cashout_price": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What a cash-out paid, before its fee, in USDC base units (10^-6); null when unknown"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cashout_fee": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "The cash-out's fee, in USDC base units (10^-6); null when unknown"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "legs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "outcome_id": {
+                        "type": "string"
+                      },
+                      "side": {
+                        "enum": [
+                          "YES",
+                          "NO"
+                        ]
+                      },
+                      "status": {
+                        "enum": [
+                          "RESOLVED",
+                          "UNRESOLVED",
+                          "UNAVAILABLE",
+                          "VOID"
+                        ]
+                      },
+                      "result_numerator": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^-?[0-9]+$",
+                            "description": "RESOLVED: the side's result over result_denominator: 0 lost, equal to it won; null until resolved"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "result_denominator": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^-?[0-9]+$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "outcome_id",
+                      "side",
+                      "status",
+                      "result_numerator",
+                      "result_denominator"
+                    ]
+                  }
+                },
+                "created_at": {
+                  "type": "string",
+                  "description": "When it opened, ISO 8601"
+                }
+              },
+              "required": [
+                "position_id",
+                "status",
+                "reason",
+                "settlement_kind",
+                "cashout_available",
+                "golden",
+                "fee_bps",
+                "acquisition_cost",
+                "net_stake",
+                "payout",
+                "settlement_payout",
+                "cashout_price",
+                "cashout_fee",
+                "legs",
+                "created_at"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "outcome_id": {
+                  "type": "string"
+                },
+                "episode": {
+                  "type": "string"
+                },
+                "asset": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "The quote asset its amounts are in: USDC or USDH"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "enum": [
+                    "OPEN",
+                    "PARTLY_SOLD",
+                    "SOLD",
+                    "SETTLED"
+                  ]
+                },
+                "result": {
+                  "enum": [
+                    "WON",
+                    "LOST",
+                    "SPLIT",
+                    null
+                  ]
+                },
+                "side": {
+                  "enum": [
+                    "YES",
+                    "NO",
+                    null
+                  ]
+                },
+                "shares": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                      "description": "Shares held"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cost": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What the held shares cost, in 10^-8 of asset; null when unknown or not applicable"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What the held shares are worth at the mark now, in 10^-8 of asset; null when unknown or not applicable"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pnl": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "Profit or loss so far, in 10^-8 of asset"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "to_win": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What the held shares pay if they win, in 10^-8 of asset; null when unknown or not applicable"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "opened_at": {
+                  "type": "string",
+                  "description": "ISO 8601"
+                }
+              },
+              "required": [
+                "outcome_id",
+                "episode",
+                "asset",
+                "state",
+                "result",
+                "side",
+                "shares",
+                "cost",
+                "value",
+                "pnl",
+                "to_win",
+                "opened_at"
+              ]
+            }
+          ],
+          "description": "The position as Totalis answered it"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "legs",
+        "status",
+        "asset",
+        "stake",
+        "value",
+        "to_win",
+        "pnl",
+        "opened_at",
+        "position"
+      ]
+    }
+  }
+}
+```
+
+</Accordion>

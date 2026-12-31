@@ -1,0 +1,247 @@
+---
+title: "totalis maker vault show"
+sidebarTitle: "maker vault show"
+description: "Show the maker vault's capital, utilisation, locked collateral and pending withdrawals"
+---
+
+Read the maker vault as Totalis reconciles it: capital, what's locked (escrowed stakes, owed winnings, required collateral) and the utilisation that makes, free collateral, fills admitted but not yet on chain, what a withdrawal may take now and any pending withdrawal. The controller signs in (in the browser, or with --key-file or TOTALIS_PRIVATE_KEY) and is signed out after; a bot reads with its quoting key instead: set TOTALIS_MAKER_KEY and name the maker. Sends nothing.
+
+## Usage
+
+```bash
+totalis maker vault show [<maker>] [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<maker>` | No | The maker's ID: by default the maker the controller wallet opened; required with TOTALIS_MAKER_KEY |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Sign in as the controller and show its maker vault:
+
+```bash
+totalis maker vault show
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema maker vault show` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis maker vault show --json",
+  "type": "object",
+  "properties": {
+    "maker_id": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string",
+      "description": "ISO 8601"
+    },
+    "freshness": {
+      "enum": [
+        "CURRENT",
+        "STALE",
+        "UNAVAILABLE"
+      ]
+    },
+    "capital": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What the maker vault holds; null when it couldn't be established, in USDC base units (10^-6)"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "free": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Free collateral: what isn't locked; null when it couldn't be established, in USDC base units (10^-6)"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "locked": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Capital less free collateral; null when it couldn't be established, in USDC base units (10^-6)"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stake_escrow": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Takers' net stakes escrowed in open positions; null when it couldn't be established, in USDC base units (10^-6)"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "payable_owed": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Settled winnings owed and not yet claimed; null when it couldn't be established, in USDC base units (10^-6)"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requirement": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Collateral the open exposure requires; null when it couldn't be established, in USDC base units (10^-6)"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "total",
+        "stake_escrow",
+        "payable_owed",
+        "requirement"
+      ]
+    },
+    "utilisation_bps": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "description": "Locked over capital, in basis points; null when capital is zero or unknown"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pending_commitments": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "Fills Totalis has admitted that the vault doesn't show yet; null when it couldn't be established, in USDC base units (10^-6)"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "withdrawable": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What a withdrawal may take now; null when it couldn't be established, in USDC base units (10^-6)"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pending_withdrawal": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC base units (10^-6)"
+            },
+            "destination": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "ready_at": {
+              "type": "string",
+              "description": "When it can execute"
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "blockers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "amount",
+            "destination",
+            "ready_at",
+            "executable",
+            "blockers"
+          ],
+          "description": "A requested withdrawal still waiting (earlier vaults only); null for none"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "maker_id",
+    "as_of",
+    "freshness",
+    "capital",
+    "free",
+    "locked",
+    "utilisation_bps",
+    "pending_commitments",
+    "withdrawable",
+    "pending_withdrawal"
+  ]
+}
+```
+
+</Accordion>
