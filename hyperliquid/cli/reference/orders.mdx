@@ -1,0 +1,201 @@
+---
+title: "totalis orders"
+sidebarTitle: "orders"
+description: "List your open single orders on HyperCore, or look one up"
+---
+
+With no argument, list your open orders on HyperCore, where singles trade, newest first: market, side, buy or sell, limit price and shares left. With an order's cloid or order ID, show what became of it: open, filled, canceled or refused, and its shares filled so far.
+
+## Usage
+
+```bash
+totalis orders [<order>] [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<order>` | No | A cloid (0x and 32 hex digits) or Hyperliquid order ID to look up |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Your open orders:
+
+```bash
+totalis orders
+```
+
+What became of one order, as JSON:
+
+```bash
+totalis orders 0x1c2d…9f --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema orders` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis orders --json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "account": {
+          "type": "string"
+        },
+        "observed_at": {
+          "type": "string",
+          "description": "When Hyperliquid was read, ISO 8601"
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "order_id": {
+                "type": "string"
+              },
+              "oid": {
+                "type": "integer",
+                "description": "Hyperliquid's order ID"
+              },
+              "cloid": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]*$",
+                    "description": "The client order ID it was placed with"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome_id": {
+                "type": "string"
+              },
+              "market_side": {
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              "direction": {
+                "enum": [
+                  "BUY",
+                  "SELL"
+                ]
+              },
+              "limit_price": {
+                "type": "string",
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "description": "Per share, in the quote asset"
+              },
+              "original_size": {
+                "type": "string",
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "description": "Shares"
+              },
+              "remaining_size": {
+                "type": "string",
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "description": "Shares not yet filled"
+              },
+              "status": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "description": "ISO 8601"
+              }
+            },
+            "required": [
+              "order_id",
+              "outcome_id",
+              "market_side",
+              "direction",
+              "limit_price",
+              "original_size",
+              "remaining_size",
+              "status",
+              "created_at"
+            ]
+          },
+          "description": "Newest first"
+        }
+      },
+      "required": [
+        "account",
+        "observed_at",
+        "orders"
+      ],
+      "description": "Without an order: your open orders"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "integer",
+          "description": "Hyperliquid's order ID"
+        },
+        "cloid": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coin": {
+          "type": "string",
+          "description": "The HyperCore coin"
+        },
+        "status": {
+          "type": "string",
+          "description": "open, filled, canceled, or one of Hyperliquid's refusal states"
+        },
+        "shares": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "description": "Shares ordered"
+        },
+        "remaining": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "description": "Shares not yet filled"
+        }
+      },
+      "required": [
+        "oid",
+        "cloid",
+        "coin",
+        "status",
+        "shares",
+        "remaining"
+      ],
+      "description": "With an order: what became of it"
+    }
+  ]
+}
+```
+
+</Accordion>

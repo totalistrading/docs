@@ -1,0 +1,509 @@
+---
+title: "totalis combo open"
+sidebarTitle: "combo open"
+description: "Open a Combo: two to eight legs that all have to win"
+---
+
+Ask makers to quote the legs, show the best quote net of fees (legs, payout, fees, odds, expiry) and, once you confirm, open it. Confirming asks makers again and takes only a quote paying at least what the preview showed if every leg wins, or at least --min-payout: a re-quote below it stops instead of asking again. The stake comes from your free vault cash first, then your wallet's USDC; the first time the wallet funds part of a Combo, your main wallet signs a USDC permit, shown in the preview. --fund-from vault opens only while free vault cash covers the stake and signs no permit; the venue can still draw a wallet approval you already gave if that cash is spent meanwhile. Your trading key signs the accept, or the main wallet when the profile has none. The command waits for the Combo to land and prints its position ID.
+
+## Usage
+
+```bash
+totalis combo open <legs>... [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap. The cap it's checked against is `max-stake` (`totalis config set max-stake <usdc>`).
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<legs>...` | Yes | Two to eight legs, each &#60;market&#62;:&#60;side&#62;, for example 78421:YES or "wizards raptors:TOR" |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--stake <usdc>` | What to stake, in USDC, before the entry fee |
+| `--min-payout <usdc>` | The least it may pay if every leg wins, after fees; a quote below it is never taken |
+| `--fund-from <wallet\|vault>` | wallet (the default): free vault cash, then the wallet; vault: only while free vault cash covers the stake, with no permit |
+| `--wait <seconds>` | How long to wait for a first quote (default 10, at most 60) |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Open a $10 two-leg Combo, after a preview and a confirm:
+
+```bash
+totalis combo open 78421:WAS 78423:OKC --stake 10
+```
+
+Open it unattended, only if it pays at least $35:
+
+```bash
+totalis combo open 78421:WAS 78423:OKC --stake 10 --min-payout 35 --yes --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema combo open` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis combo open --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "rfq_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The RFQ that priced the preview; confirming asks again on a fresh one. null in a dry run makers wouldn't quote"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "legs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "outcome_id": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "enum": [
+                      "YES",
+                      "NO"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The side's own name"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The market's title"
+                  }
+                },
+                "required": [
+                  "outcome_id",
+                  "side",
+                  "label",
+                  "title"
+                ]
+              }
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "quote_id": {
+                      "type": "string"
+                    },
+                    "maker_id": {
+                      "type": "string"
+                    },
+                    "stake": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What you stake, entry fee included, in USDC base units (10^-6)"
+                    },
+                    "entry_fee": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "The entry fee, out of the stake, in USDC base units (10^-6)"
+                    },
+                    "taker_fee_bps": {
+                      "type": "integer",
+                      "description": "The entry fee, in basis points"
+                    },
+                    "payout": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What it pays if every leg wins, before the profit fee, in USDC base units (10^-6)"
+                    },
+                    "profit_fee_bps": {
+                      "type": "integer",
+                      "description": "The profit fee on winnings, in basis points"
+                    },
+                    "net_payout": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What it pays if every leg wins, after the profit fee, in USDC base units (10^-6)"
+                    },
+                    "odds": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                      "description": "net_payout over stake, to two decimals, rounded down"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "description": "When the quote expires, ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "quote_id",
+                    "maker_id",
+                    "stake",
+                    "entry_fee",
+                    "taker_fee_bps",
+                    "payout",
+                    "profit_fee_bps",
+                    "net_payout",
+                    "odds",
+                    "expires_at"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "min_net_payout": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "The least a quote taken may pay if every leg wins, after fees: --min-payout, or the preview's, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fund_from": {
+              "enum": [
+                "wallet",
+                "vault"
+              ]
+            },
+            "from_vault": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "The part of the stake from free vault cash, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "from_wallet": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "The part of the stake from the wallet, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "wallet_approval": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "The wallet approval a USDC permit sets; null when none is signed, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "needs_first": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Dry run only, when makers wouldn't quote (quote is null): what to do before it can open"
+            }
+          },
+          "required": [
+            "rfq_id",
+            "legs",
+            "quote",
+            "min_net_payout",
+            "fund_from",
+            "from_vault",
+            "from_wallet",
+            "wallet_approval"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "position_id": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The Combo's position ID"
+            },
+            "net_payout": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What it pays if every leg wins, after fees, in USDC base units (10^-6)"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "position_id": {
+                      "type": "string",
+                      "pattern": "^0x[0-9a-fA-F]*$",
+                      "description": "0x and 64 hex digits: what 'totalis position' and 'totalis cashout' take"
+                    },
+                    "status": {
+                      "enum": [
+                        "OPEN",
+                        "AWAITING_SETTLEMENT",
+                        "SETTLED_UNCLAIMED",
+                        "CLOSED"
+                      ],
+                      "description": "OPEN and AWAITING_SETTLEMENT are still held"
+                    },
+                    "reason": {
+                      "enum": [
+                        "CLAIM",
+                        "SELL_BACK",
+                        null
+                      ],
+                      "description": "How a CLOSED one closed: SELL_BACK is a cash-out"
+                    },
+                    "settlement_kind": {
+                      "enum": [
+                        "LOSS",
+                        "PARTIAL",
+                        "WIN",
+                        "EARLY_LOST",
+                        "REFUNDED",
+                        null
+                      ]
+                    },
+                    "cashout_available": {
+                      "type": "boolean",
+                      "description": "Whether makers may be asked to buy it back now ('totalis cashout')"
+                    },
+                    "golden": {
+                      "type": "boolean",
+                      "description": "A free (Golden) Combo"
+                    },
+                    "fee_bps": {
+                      "type": "integer",
+                      "description": "The profit fee on winnings, in basis points"
+                    },
+                    "acquisition_cost": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "What you paid for it, entry fee included, in USDC base units (10^-6); null when unknown"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "net_stake": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "The stake the vault holds, after the entry fee, in USDC base units (10^-6); null when unknown"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payout": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "What it pays if every leg wins, before the profit fee, in USDC base units (10^-6); null when unknown"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "settlement_payout": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "What settlement paid, before the profit fee, in USDC base units (10^-6); null when unknown"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cashout_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "What a cash-out paid, before its fee, in USDC base units (10^-6); null when unknown"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cashout_fee": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "The cash-out's fee, in USDC base units (10^-6); null when unknown"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "legs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "outcome_id": {
+                            "type": "string"
+                          },
+                          "side": {
+                            "enum": [
+                              "YES",
+                              "NO"
+                            ]
+                          },
+                          "status": {
+                            "enum": [
+                              "RESOLVED",
+                              "UNRESOLVED",
+                              "UNAVAILABLE",
+                              "VOID"
+                            ]
+                          },
+                          "result_numerator": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^-?[0-9]+$",
+                                "description": "RESOLVED: the side's result over result_denominator: 0 lost, equal to it won; null until resolved"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "result_denominator": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^-?[0-9]+$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "outcome_id",
+                          "side",
+                          "status",
+                          "result_numerator",
+                          "result_denominator"
+                        ]
+                      }
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "description": "When it opened, ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "position_id",
+                    "status",
+                    "reason",
+                    "settlement_kind",
+                    "cashout_available",
+                    "golden",
+                    "fee_bps",
+                    "acquisition_cost",
+                    "net_stake",
+                    "payout",
+                    "settlement_payout",
+                    "cashout_price",
+                    "cashout_fee",
+                    "legs",
+                    "created_at"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "position_id",
+            "net_payout",
+            "position"
+          ],
+          "description": "position is null when the Combo isn't listed yet; 'totalis position <position_id>' shows it shortly"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

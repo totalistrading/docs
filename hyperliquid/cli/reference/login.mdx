@@ -1,0 +1,221 @@
+---
+title: "totalis login"
+sidebarTitle: "login"
+description: "Sign in with your wallet and keep keys for this computer"
+---
+
+Opens the Totalis app in your browser: press Get started and your wallet signs once. That one signature
+lets a trading key on this computer trade, cash out and withdraw back to your own wallet; it can't send
+money anywhere else. The keys go in your OS keychain; your wallet's own key never leaves your wallet.
+After this, reads and Combo trades need no wallet prompt. Your first single asks once more, for Hyperliquid;
+following and unfollowing traders and managing API keys (`totalis keys`) sign in with your wallet each time.
+
+Logging in again on the same computer and profile renews the trading key and replaces the API key.
+--no-agents makes a read-only login, signed in two presses.
+
+## Usage
+
+```bash
+totalis login [flags]
+```
+
+## Effect
+
+Changes your account's setup (keys, agents or settings), but moves no money.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--preset <TAKER\|READ>` | What the API key may do: TAKER (trade, cash out, deposit and withdraw; the default) or READ |
+| `--scopes <list>` | Exact API key scopes, comma-separated, instead of a preset |
+| `--name <label>` | The API key's label (default: totalis-cli and this computer's name); a short tag is added to find it again |
+| `--days <n>` | How many days the trading keys are granted for, at most 180 (the default) |
+| `--no-agents` | Make no trading keys: a read-only login |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Sign in with your wallet in the browser:
+
+```bash
+totalis login
+```
+
+A key that can only read:
+
+```bash
+totalis login --preset READ --no-agents
+```
+
+Trading keys that last 30 days:
+
+```bash
+totalis login --days 30
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema login` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis login --json",
+  "type": "object",
+  "properties": {
+    "account": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]*$",
+      "description": "The wallet logged in"
+    },
+    "api_key": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "expires_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Null when it never expires"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "scopes",
+            "expires_at"
+          ],
+          "description": "The API key every command sends; null when there's none"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "vault_agent": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The vault agent's address"
+            },
+            "valid_until": {
+              "type": "string",
+              "description": "When its grant expires"
+            },
+            "expired": {
+              "type": "boolean"
+            },
+            "pending_operation": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The operation still landing its grant; null once it landed"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "address",
+            "valid_until",
+            "expired",
+            "pending_operation"
+          ],
+          "description": "The key that signs Combos and money moves in the vault; null when there's none"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hyperliquid_agent": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "name": {
+              "type": "string",
+              "description": "Its named agent slot on Hyperliquid"
+            }
+          },
+          "required": [
+            "address",
+            "name"
+          ],
+          "description": "The key that signs singles on Hyperliquid; null when there's none"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pending_vault_agent": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]*$",
+          "description": "A vault agent whose grant may still land"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "revoking_vault_agents": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^0x[0-9a-fA-F]*$"
+      },
+      "description": "Replaced vault agents whose revoke hasn't landed yet; the next login, renew, revoke or logout revokes them"
+    }
+  },
+  "required": [
+    "account",
+    "api_key",
+    "vault_agent",
+    "hyperliquid_agent",
+    "pending_vault_agent",
+    "revoking_vault_agents"
+  ]
+}
+```
+
+</Accordion>

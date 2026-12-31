@@ -1,0 +1,270 @@
+---
+title: "totalis single sell"
+sidebarTitle: "single sell"
+description: "Sell shares of one outcome side you hold on Hyperliquid's book"
+---
+
+Sell whole shares of one side of a market you hold on HyperCore, for USDC on your HyperCore spot. With --price it's a limit order that rests what doesn't fill (--ioc cancels that instead); without it, a market order that fills up to the price the book reaches now and cancels the rest. Every single carries the Totalis builder fee: 0.1% (10 bps) of its notional from about 83¢ a share, up to 0.6% as the price falls to 0. Your Hyperliquid agent signs. If it or the builder fee isn't approved yet, a terminal offers to approve it first.
+
+## Usage
+
+```bash
+totalis single sell <outcome> [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<outcome>` | Yes | The market and side: &#60;market&#62;:&#60;side&#62;, for example 78421:YES or "wizards raptors:TOR" |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--size <shares>` | How many whole shares |
+| `--price <usdc>` | The limit per share, above 0 and below 1; without it, a market order: an IOC up to the price the book reaches |
+| `--ioc` | Immediate or cancel: fill what can fill now and cancel the rest, instead of resting it |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Sell 20 shares into the book now:
+
+```bash
+totalis single sell 78421:YES --size 20
+```
+
+Sell what fills at 60¢ or better now, cancel the rest:
+
+```bash
+totalis single sell 78421:YES --size 20 --price 0.6 --ioc
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema single sell` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis single sell --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "outcome_id": {
+              "type": "string"
+            },
+            "side": {
+              "enum": [
+                "YES",
+                "NO"
+              ]
+            },
+            "direction": {
+              "const": "SELL"
+            },
+            "size": {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Whole shares"
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "The limit a share as signed, in USDC; a market order's is the price the book reaches"
+            },
+            "tif": {
+              "enum": [
+                "Ioc",
+                "Gtc"
+              ],
+              "description": "Ioc: immediate or cancel; Gtc: rests what doesn't fill"
+            },
+            "market": {
+              "type": "boolean",
+              "description": "A market order: no --price"
+            },
+            "best_price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                  "description": "A market order's best price on the book now; null for a limit order"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "builder_fee_decibps": {
+              "type": "integer",
+              "description": "The Totalis builder fee, in tenths of a basis point of the traded notional"
+            },
+            "full_fill_min_gross": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "The least a full fill brings before fees, in USDC base units (10^-6)"
+            },
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "agent": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The Hyperliquid agent that signs; null until one is approved"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "network": {
+              "enum": [
+                "Mainnet",
+                "Testnet"
+              ],
+              "description": "The Hyperliquid network"
+            },
+            "needs_first": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Approvals to run first ('totalis approve builder', 'totalis approve agent'); a dry run only lists them"
+            }
+          },
+          "required": [
+            "outcome_id",
+            "side",
+            "direction",
+            "size",
+            "price",
+            "tif",
+            "market",
+            "best_price",
+            "builder_fee_decibps",
+            "full_fill_min_gross",
+            "account",
+            "agent",
+            "network",
+            "needs_first"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "resting",
+                  "description": "On the book; 'totalis single cancel <cloid>' cancels it"
+                },
+                "oid": {
+                  "type": "integer",
+                  "description": "Hyperliquid's order ID"
+                },
+                "cloid": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The client order ID it was placed under"
+                }
+              },
+              "required": [
+                "status",
+                "oid",
+                "cloid"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "filled"
+                },
+                "oid": {
+                  "type": "integer",
+                  "description": "Hyperliquid's order ID"
+                },
+                "cloid": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The client order ID it was placed under"
+                },
+                "shares": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                  "description": "Shares filled"
+                },
+                "average_price": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                      "description": "Average price a share, in USDC; null when Hyperliquid didn't say"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "oid",
+                "cloid",
+                "shares",
+                "average_price"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

@@ -1,0 +1,167 @@
+---
+title: "totalis deposit"
+sidebarTitle: "deposit"
+description: "Move USDC from your HyperCore account into your Totalis balance"
+---
+
+Move spot USDC from your own HyperCore account to your wallet on HyperEVM, where it's part of your Totalis balance. 'all' moves the most that can go now, keeping $0.05 behind for Hyperliquid's gas. If Hyperliquid charges its one-time $1 setup fee, it comes on top and the preview shows it. Your main wallet signs on Hyperliquid: in the browser, or with --key-file or TOTALIS_PRIVATE_KEY. The signed send is saved on this computer before it goes out, so a run that stops part way is taken on with `totalis deposit-continue`. Deposits from other networks run in the app: Totalis moves USDC from them only for a signed-in session, never an API key.
+
+## Usage
+
+```bash
+totalis deposit <amount> [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<amount>` | Yes | USDC to move, like 25 or 25.50, or all |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--from <network>` | Where the USDC is: hyperliquid (the default; your HyperCore spot) |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Move $25 from HyperCore, after a preview and a confirm:
+
+```bash
+totalis deposit 25
+```
+
+See the most that can move now, signing nothing:
+
+```bash
+totalis deposit all --dry-run
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema deposit` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis deposit --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC to move, in base units (10^-6)"
+            },
+            "setup_fee": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Hyperliquid's one-time setup fee on top, in USDC base units; 0 when none"
+            },
+            "max": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "The most that can move now, in USDC base units"
+            }
+          },
+          "required": [
+            "account",
+            "amount",
+            "setup_fee",
+            "max"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "deposit_id": {
+              "type": "string",
+              "description": "Its ID, for 'totalis deposit-status'"
+            },
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC moved, in base units (10^-6)"
+            },
+            "setup_fee": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Hyperliquid's one-time setup fee on top, in USDC base units; 0 when none"
+            },
+            "stage": {
+              "enum": [
+                "SIGNED",
+                "SENT"
+              ],
+              "description": "SIGNED: not yet known to have moved; SENT: Hyperliquid moved it to the HyperEVM wallet"
+            },
+            "started_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "deposit_id",
+            "account",
+            "amount",
+            "setup_fee",
+            "stage",
+            "started_at"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

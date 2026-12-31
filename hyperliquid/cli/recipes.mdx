@@ -1,0 +1,137 @@
+---
+title: 'CLI recipes'
+sidebarTitle: 'Recipes'
+icon: 'book'
+description: 'A taker bot in bash, maker onboarding, and letting an AI agent drive totalis.'
+---
+
+## A taker bot in bash
+
+The bot runs under its own profile, logs in headless, and keeps to a cap even if its script goes wrong.
+
+<Steps>
+  <Step title="Set up the profile">
+    ```bash
+    TOTALIS_KEYSTORE_PASSWORD=... totalis login --key-file wallet.json --profile bot
+    totalis config set max-stake 25 --profile bot     # no single trade over $25
+    totalis config set output json --profile bot      # every command prints JSON
+    ```
+  </Step>
+  <Step title="Run the script">
+    It prices the Combo, sets a floor 2% under the quote, and opens it unattended. It branches on the
+    [exit code](/hyperliquid/cli/reference/exit-codes) and never resends a move that may have gone through.
+  </Step>
+</Steps>
+
+```bash
+#!/usr/bin/env bash
+set -u
+export TOTALIS_PROFILE=bot
+legs=(78421:WAS 78423:OKC)
+stake=10
+
+for attempt in 1 2 3; do
+  # A price; nothing is accepted. net_payout is in USDC base units ("35000000" is $35).
+  quote=$(totalis quote "${legs[@]}" --stake "$stake" --json) || exit $?
+  floor=$(jq -r '(.quote.net_payout | tonumber) * 98 / 100 | floor / 1000000' <<<"$quote")
+
+  totalis combo open "${legs[@]}" --stake "$stake" --min-payout "$floor" \
+    --yes --json >open.json 2>stderr.ndjson
+  code=$?
+  err=$(grep '"error"' stderr.ndjson | tail -n 1)
+  [ -n "$err" ] || err='{}'
+
+  if [ "$(jq -r '.error.may_still_run // false' <<<"$err")" = "true" ]; then
+    # It may have gone through: check before anything else.
+    jq -r '.error.message, .error.hint' <<<"$err"
+    exit "$code"
+  fi
+
+  case $code in
+    0)  jq -r '.result.position_id' open.json; exit 0 ;;
+    7)  echo "price moved or a quote lapsed; quoting again" >&2 ;;
+    8)  sleep 10 ;;
+    10) echo "no response; check 'totalis positions --open' before retrying" >&2; exit 10 ;;
+    *)  jq -r '.error.message' <<<"$err" >&2; exit "$code" ;;
+  esac
+done
+exit 7
+```
+
+| Exit | The bot |
+| --- | --- |
+| 0 | Prints the new position ID |
+| 7 | The state moved on (a quote below the floor, a lapsed quote): it quotes again |
+| 8 | Rate limited: it waits, then tries again |
+| 10 | No response arrived: it stops, since the Combo may have opened |
+| Any with `may_still_run: true` | It stops and prints what the error says to check |
+| Anything else | It stops. Exit 6 (a cap, a balance, a limit) won't succeed if retried |
+
+stderr carries one JSON object per line: a `{"preview": ...}` before the move is signed, and at most one
+`{"error": ...}` at the end. [Safety](/hyperliquid/cli/safety#when-a-response-is-lost) covers what to check after a
+lost response.
+
+To watch the account instead of polling, run `totalis watch positions --json`: one event per line until stopped.
+
+## Maker onboarding
+
+`totalis maker onboard` takes a maker from nothing to quoting: it opens the maker vault from your controller
+wallet, deposits capital, waits for Totalis to admit the maker, and issues the quoting bot's API key. The
+controller signs and sends its own HyperEVM transactions and pays their gas in HYPE: makers are never sponsored.
+
+<Steps>
+  <Step title="See the steps and their gas">
+    ```bash
+    totalis maker onboard --key-file controller.json --dry-run
+    ```
+  </Step>
+  <Step title="Onboard">
+    ```bash
+    totalis maker onboard --key-file controller.json --fund 1000 --key-out quoting.key
+    ```
+    `--key-out` writes the quoting key's secret to a new file readable only by you. The key can quote but never
+    move vault money. Rerun the same command after a stop: it carries on from the first step not done.
+  </Step>
+  <Step title="Check it">
+    ```bash
+    totalis maker status
+    ```
+    It shows whether the maker is admitted, its quote signer, capital, quoting keys, live quotes, fill rate and
+    refusals. The bot can read the same with its quoting key: `TOTALIS_MAKER_KEY=ttk_... totalis maker status 12`.
+  </Step>
+</Steps>
+
+### Keep the controller cold
+
+Give the bot only a quote-signer key, and keep the controller offline.
+
+```bash
+totalis maker set-quote-signer --generate --keystore-out bot-signer.json --key-file controller.json
+```
+
+`--generate` makes a fresh key and writes it to an encrypted keystore file for the bot's host. Only its address
+prints. Later, [`maker rotate-quote-signer`](/hyperliquid/cli/reference/maker-rotate-quote-signer) swaps it for a
+new one. Controller commands also take `--ledger` to sign on a Ledger over USB.
+
+To run the bot itself, see the [maker quickstart](/hyperliquid/maker-quickstart) and
+[Make markets](/hyperliquid/sdk/making).
+
+## AI agents
+
+An agent learns the CLI from the CLI.
+
+```bash
+totalis help --json                     # every command: args, typed flags, examples, effect, cap, exit codes
+totalis combo open --help --json        # one command
+totalis schema positions                # the JSON Schema of what 'totalis positions --json' prints
+totalis help --json | jq -r '.. | objects | select(.effect? == "money") | .command'   # every money move
+```
+
+| Give the agent | When |
+| --- | --- |
+| [`totalis mcp`](/hyperliquid/cli/mcp) | It speaks MCP. Read tools by default, money tools only within caps you set |
+| A read-only profile: `totalis login --preset READ --no-agents --profile agent` | It should only read |
+| The CLI with `--dry-run --json` first, then `--yes` once the person agrees | It runs shell commands for a person |
+
+An agent with a shell can run anything the profile allows, including `totalis config set`. Give it a profile whose
+wallet holds only what you would let it lose.

@@ -1,0 +1,341 @@
+---
+title: "totalis keys rotate"
+sidebarTitle: "keys rotate"
+description: "Replace an API key with a new secret, shown once"
+---
+
+Replace a key, named by label or ID, with a new one of the same label and scopes, and show its secret once (or write it with --out). The old key keeps working for --overlap seconds, so a bot can switch. If the answer is lost, create a new key while the old one works, then revoke this one. This profile's own login key is rotated by `totalis login` instead.
+
+## Usage
+
+```bash
+totalis keys rotate <key> [flags]
+```
+
+## Effect
+
+Changes your account's setup (keys, agents or settings), but moves no money.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<key>` | Yes | The key's label or ID |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--overlap <seconds>` | How long the old key keeps working, 0 to 86400 (default 3600) |
+| `--days <n>` | Days until the new key expires, 1 to 90, or 0 for never (default 30) |
+| `--out <file>` | Write the secret to this new file (mode 0600) instead of stdout |
+| `--maker <id>` | A maker vault's keys instead of your own; its controller wallet signs in |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+A new secret for taker-bot, in a file:
+
+```bash
+totalis keys rotate taker-bot --out taker-bot-2.key
+```
+
+Replace maker 7's quoter key at once:
+
+```bash
+totalis keys rotate quoter --maker 7 --overlap 0
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema keys rotate` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis keys rotate --json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The key's ID: what rotate and revoke take"
+            },
+            "account": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "PARTICIPANT for your own account, or a maker vault"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "description": "The one account the key acts for"
+            },
+            "environment": {
+              "type": "string",
+              "description": "The deployment it works in"
+            },
+            "label": {
+              "type": "string"
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What it may do"
+            },
+            "status": {
+              "enum": [
+                "ACTIVE",
+                "ROTATING",
+                "EXPIRED",
+                "REVOKED"
+              ],
+              "description": "ROTATING: replaced by a rotation, working until overlap_until"
+            },
+            "created_at": {
+              "type": "string",
+              "description": "ISO 8601"
+            },
+            "expires_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Null when it never expires"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_used_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Null when never used"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revoked_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotated_from": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The key this one replaced in a rotation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "overlap_until": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "While ROTATING, when it stops working"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "account",
+            "environment",
+            "label",
+            "scopes",
+            "status",
+            "created_at",
+            "expires_at",
+            "last_used_at",
+            "revoked_at",
+            "rotated_from",
+            "overlap_until"
+          ],
+          "description": "An API key's metadata; never its secret"
+        },
+        "secret": {
+          "type": "string",
+          "description": "The key's secret (ttk_…), shown this once and never again: store it now"
+        }
+      },
+      "required": [
+        "key",
+        "secret"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The key's ID: what rotate and revoke take"
+            },
+            "account": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "PARTICIPANT for your own account, or a maker vault"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "description": "The one account the key acts for"
+            },
+            "environment": {
+              "type": "string",
+              "description": "The deployment it works in"
+            },
+            "label": {
+              "type": "string"
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What it may do"
+            },
+            "status": {
+              "enum": [
+                "ACTIVE",
+                "ROTATING",
+                "EXPIRED",
+                "REVOKED"
+              ],
+              "description": "ROTATING: replaced by a rotation, working until overlap_until"
+            },
+            "created_at": {
+              "type": "string",
+              "description": "ISO 8601"
+            },
+            "expires_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Null when it never expires"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_used_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Null when never used"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revoked_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rotated_from": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The key this one replaced in a rotation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "overlap_until": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "While ROTATING, when it stops working"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "account",
+            "environment",
+            "label",
+            "scopes",
+            "status",
+            "created_at",
+            "expires_at",
+            "last_used_at",
+            "revoked_at",
+            "rotated_from",
+            "overlap_until"
+          ],
+          "description": "An API key's metadata; never its secret"
+        },
+        "secret_file": {
+          "type": "string",
+          "description": "The new file, mode 0600, holding the secret"
+        }
+      },
+      "required": [
+        "key",
+        "secret_file"
+      ],
+      "description": "With --out"
+    }
+  ]
+}
+```
+
+</Accordion>

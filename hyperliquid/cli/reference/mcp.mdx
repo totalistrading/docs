@@ -1,0 +1,136 @@
+---
+title: "totalis mcp"
+sidebarTitle: "mcp"
+description: "Serve the CLI's commands as MCP tools for AI agents, or install the server in one"
+---
+
+Run an MCP server over stdio, for Claude Code, Codex, Cursor and other agents. Each tool runs a totalis command and answers with its --json output. Read tools are always on: whoami, markets, market, book, quote, positions, position, activity, orders, single status, rewards, referrals, campaigns, balance, withdrawal status, return-status, deployment. --allow-trading adds the money tools (combo open, single buy, single cancel), within --max-stake and --max-daily, and only --markets when given; --allow-selling also adds cashout and single sell, which the caps don't bound since they stake nothing. A money tool only previews unless called with confirm: true, and every money tool call is logged to mcp-audit.log beside the config file. Withdrawals, deposits, returns, approvals, keys, logins, settings and makers are never tools. The main wallet never signs unattended: a wallet signature asks in the browser. `totalis mcp install claude|codex|cursor` adds the server, with the flags given, to that client's config, keeping its other servers.
+
+## Usage
+
+```bash
+totalis mcp [<action>] [<client>] [flags]
+```
+
+## Effect
+
+Changes your account's setup (keys, agents or settings), but moves no money.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<action>` | No | Leave out to serve over stdio; install to add the server to a client's config |
+| `<client>` | No | With install: claude (Claude Code), codex or cursor |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--allow-trading` | Also serve the money tools that open Combos, buy singles and cancel orders; needs --max-stake and --max-daily |
+| `--allow-selling` | With --allow-trading: also serve cashout and single_sell, which close or sell what the account holds |
+| `--max-stake <usdc>` | With --allow-trading: the most one trade may stake |
+| `--max-daily <usdc>` | With --allow-trading: the most all trades may stake in a UTC day, counted per account |
+| `--markets <ids>` | With --allow-trading: the only markets money tools may trade, by ID, separated by commas |
+| `--dry-run` | With install: print the config entry and where it would go; nothing is written |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Let Claude Code read markets, positions and balances:
+
+```bash
+totalis mcp install claude
+```
+
+Let Codex also trade, at most $10 a trade and $50 a day:
+
+```bash
+totalis mcp install codex --allow-trading --max-stake 10 --max-daily 50
+```
+
+Print the entry it would add to Cursor's config:
+
+```bash
+totalis mcp install cursor --dry-run
+```
+
+Serve over stdio (the client starts this):
+
+```bash
+totalis mcp
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema mcp` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis mcp --json",
+  "type": "object",
+  "properties": {
+    "client": {
+      "enum": [
+        "claude",
+        "codex",
+        "cursor"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "description": "The client's config file"
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "command",
+        "args"
+      ]
+    },
+    "written": {
+      "type": "boolean",
+      "description": "false under --dry-run"
+    },
+    "note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "client",
+    "path",
+    "entry",
+    "written",
+    "note"
+  ],
+  "description": "What install prints; serving prints MCP messages only"
+}
+```
+
+</Accordion>

@@ -1,0 +1,93 @@
+---
+title: "totalis api"
+sidebarTitle: "api"
+description: "Call any route in the Totalis API"
+---
+
+Sends one request to a route in the API contract with this profile's key and prints the JSON body as the API sent it.
+
+The path is checked against the contract before anything is sent. Fields from -f and -F go in the query of a GET and in a JSON body otherwise.
+
+A request that changes something (POST, PUT, PATCH, DELETE) asks first; --yes confirms in advance, as scripts must.
+
+A route that takes an Idempotency-Key gets a fresh one unless you pass your own with -H, and network failures resend it under the same key.
+
+`totalis api --list [text]` lists the routes, or those whose path contains the text.
+
+## Usage
+
+```bash
+totalis api [<method>] [<path>] [flags]
+```
+
+## Effect
+
+Changes your account's setup (keys, agents or settings), but moves no money.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<method>` | No | GET, POST, PUT, PATCH or DELETE; or, with --list, text to filter routes by |
+| `<path>` | No | The route's path with its values filled in, such as /v1/markets/78421; a query string may follow |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-f`, `--raw-field <key=value>` | A field whose value is sent as a string Repeat it for more than one. |
+| `-F`, `--field <key=value>` | A field whose value is JSON when it parses (true, 25, null, &#123;...&#125;), @file for a file's contents, a string otherwise Repeat it for more than one. |
+| `--data <@file.json\|-\|json>` | The JSON body: @file, - for standard input, or the JSON itself |
+| `-H`, `--header <name: value>` | Add a request header Repeat it for more than one. |
+| `--paginate` | Follow next_cursor through every page of a GET and print each page as one line (NDJSON) |
+| `-i`, `--include` | Also print the status and response headers |
+| `-y`, `--yes` | Confirm a request that changes something without asking: needed where no one can answer, as in scripts |
+| `--list` | List the routes in the contract instead of sending anything |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Your account, as the API returns it:
+
+```bash
+totalis api GET /v1/me
+```
+
+Fields go in the query of a GET:
+
+```bash
+totalis api GET /v1/me/positions -f limit=10
+```
+
+Every page, one JSON object per line:
+
+```bash
+totalis api GET /v1/me/activity --paginate
+```
+
+The routes whose path mentions positions:
+
+```bash
+totalis api --list positions
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema api` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis api --json",
+  "description": "The response body exactly as the API sent it: see the API contract for the route. With --paginate, each page on its own line. A JSON or text response is printed as text, so it is JSON only when the route answers JSON; any other content type (a picture) goes to stdout as raw bytes, with --include's {status, headers} on stderr instead. With --include and --json, for a JSON or text response: {status, headers, body}. With --list and --json: {routes: [{method, path, summary, needs_key, idempotency_key}]}."
+}
+```
+
+</Accordion>

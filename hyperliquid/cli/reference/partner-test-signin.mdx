@@ -1,0 +1,104 @@
+---
+title: "totalis partner test-signin"
+sidebarTitle: "partner test-signin"
+description: "Sign a throwaway wallet in through your origin with your server key"
+---
+
+Check your integration end to end: a new wallet, made in memory and forgotten after, signs in at --origin with your partner server key, as your server does for your users. It passes when Totalis takes the key, the origin and the wallet's signature; a wallet you haven't admitted then stops at ACCESS_REQUIRED, and nothing is created. With --admit the wallet first consents and you admit it, so the sign-in opens a Totalis account attributed to you and counted in your report, then signs out.
+
+## Usage
+
+```bash
+totalis partner test-signin [flags]
+```
+
+## Effect
+
+Changes your account's setup (keys, agents or settings), but moves no money.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--origin <url>` | One of your frontend's registered origins, https://app.example.com |
+| `--admit` | Admit the wallet first, so the sign-in opens an account (counted among your users) |
+| `--server-key-file <path>` | Read the partner server key from this file, which only you may read (mode 0600), instead of the keychain |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Check the key, origin and sign-in:
+
+```bash
+totalis partner test-signin --origin https://app.example.com
+```
+
+Also admit the wallet and open its account:
+
+```bash
+totalis partner test-signin --origin https://app.example.com --admit
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema partner test-signin` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis partner test-signin --json",
+  "type": "object",
+  "properties": {
+    "origin": {
+      "type": "string"
+    },
+    "wallet": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]*$",
+      "description": "The throwaway wallet, forgotten after"
+    },
+    "admitted": {
+      "type": "boolean",
+      "description": "Whether --admit admitted it first"
+    },
+    "signed_in": {
+      "type": "boolean"
+    },
+    "result": {
+      "enum": [
+        "ACCESS_REQUIRED",
+        "SIGNED_IN"
+      ],
+      "description": "ACCESS_REQUIRED: the key, origin and signature were taken, and a wallet not admitted stops there"
+    },
+    "account_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "The account the sign-in opened; null without --admit"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "origin",
+    "wallet",
+    "admitted",
+    "signed_in",
+    "result",
+    "account_id"
+  ]
+}
+```
+
+</Accordion>

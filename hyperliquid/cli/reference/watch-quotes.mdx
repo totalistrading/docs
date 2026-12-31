@@ -1,0 +1,109 @@
+---
+title: "totalis watch quotes"
+sidebarTitle: "watch quotes"
+description: "Follow the quotes on your RFQs"
+---
+
+Quotes arriving on your RFQs and leaving them. You see each RFQ's best quote only: one that is best again comes back under the same ID and shows as live again.
+
+In text it prints what changed about once a second, one line per thing; --json prints every event as one JSON object per line (NDJSON).
+
+It resumes on its own after a dropped connection. Ctrl-C stops it and prints the cursor it reached: --from-cursor replays from there.
+
+## Usage
+
+```bash
+totalis watch quotes [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--from-cursor <cursor>` | Replay from a cursor an earlier watch printed when it stopped |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Follow it in the terminal:
+
+```bash
+totalis watch quotes
+```
+
+Every event, for another program:
+
+```bash
+totalis watch quotes --json | jq .event_type
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema watch quotes` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis watch quotes --json",
+  "type": "object",
+  "properties": {
+    "event_id": {
+      "type": "string"
+    },
+    "event_type": {
+      "enum": [
+        "QUOTE_CREATED",
+        "QUOTE_REMOVED"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "description": "ISO 8601"
+    },
+    "cursor": {
+      "type": "object",
+      "properties": {
+        "stream_id": {
+          "type": "string"
+        },
+        "generation_id": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream_id",
+        "generation_id",
+        "sequence"
+      ],
+      "description": "Where the event stands on the stream"
+    },
+    "payload": {
+      "description": "The thing the event is about, as Totalis reads it: a position, an RFQ, a quote, an operation"
+    }
+  },
+  "required": [
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "cursor",
+    "payload"
+  ],
+  "description": "One event; the watch prints one per line (NDJSON)"
+}
+```
+
+</Accordion>

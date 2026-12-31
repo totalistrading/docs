@@ -1,0 +1,115 @@
+---
+title: 'Login and signers'
+icon: 'key'
+description: 'Log in with your wallet, log in headless for a bot, use profiles, and manage the keys login keeps.'
+---
+
+## Log in
+
+```bash
+totalis login
+```
+
+`totalis login` opens the Totalis app in your browser and your wallet signs there: a browser extension, a Ledger
+through one, or an email wallet. The wallet's own key never reaches the CLI. Login keeps three keys in your OS
+keychain, never in a file.
+
+| Key | Does | Can't |
+| --- | --- | --- |
+| API key (`ttk_`) | Authenticates reads and commands | Sign anything |
+| Vault agent (trading key) | Signs Combo accepts, cash-outs, and moves back to your own wallet | Send money anywhere else |
+| Hyperliquid agent, named `totalis-cli-<tag>` | Signs singles orders and cancels on HyperCore | Send money anywhere else |
+
+After login, reads and Combo trades need no wallet prompt. Logging in again on the same computer and profile
+replaces the API key and grants fresh agents. `--days` sets how long the agents are granted for; see
+[`totalis login`](/hyperliquid/cli/reference/login) for every flag.
+
+| Login | Command |
+| --- | --- |
+| Trading (the default) | `totalis login` |
+| Read only: no agents, an API key that can only read | `totalis login --preset READ --no-agents` |
+| Exact API key scopes | `totalis login --scopes <list>` |
+
+`totalis whoami` shows the account, the API key and its scopes, and the agents with when they expire.
+
+## When the wallet signs again
+
+| You run | The wallet |
+| --- | --- |
+| Reads, `quote`, `combo open` from vault cash, `cashout` | Doesn't sign. The agents do |
+| The first `combo open` your wallet funds part of | Signs a USDC permit, shown in the preview |
+| Your first single | Asks once more, for Hyperliquid: [`approve builder`](/hyperliquid/cli/reference/approve-builder) and [`approve agent`](/hyperliquid/cli/reference/approve-agent) when they aren't approved yet |
+| `follow`, `unfollow`, `totalis keys` | Signs in each time, then signs out |
+| `withdraw`, `deposit`, `return` | Signs each time |
+| `signer renew`, `signer revoke`, `logout` | Signs each time |
+
+## Log in without a browser
+
+A bot or a server signs with the wallet's key instead of the browser.
+
+```bash
+TOTALIS_KEYSTORE_PASSWORD=... totalis login --key-file wallet.json   # an Ethereum keystore v3 file
+TOTALIS_PRIVATE_KEY=0x... totalis login                              # or the raw key in the environment
+```
+
+| Input | What it is |
+| --- | --- |
+| `--key-file <path>` | An Ethereum keystore v3 file for the main wallet |
+| `TOTALIS_KEYSTORE_PASSWORD` | The keystore's password. Without it, the CLI prompts |
+| `TOTALIS_PRIVATE_KEY` | The main wallet's raw private key |
+
+Either prints a warning, since the wallet's own key can move everything. The agents are what should sign day to
+day. Commands that need the main wallet again list `--key-file` among their flags and also read
+`TOTALIS_PRIVATE_KEY`. No key or secret is ever taken as an argument or logged.
+
+## Profiles
+
+A profile is a named set of settings and keys. Commands use the `default` profile unless `--profile <name>` or
+`TOTALIS_PROFILE` names another.
+
+```bash
+totalis login --profile bot
+totalis positions --open --profile bot
+```
+
+| Rule | Detail |
+| --- | --- |
+| One wallet per profile | Logging in with another wallet is refused until `totalis logout` |
+| Keys stay in the keychain | The config file (`totalis config path`) holds settings and where a key lives, never a key or token |
+| One profile per bot | Give each bot its own profile, and its own [caps](/hyperliquid/cli/safety#caps) |
+
+## Manage the agents
+
+| Command | What it does |
+| --- | --- |
+| [`totalis signer status`](/hyperliquid/cli/reference/signer-status) | Shows the agents' addresses (never the keys) and when the vault grant expires. Sends nothing |
+| [`totalis signer renew`](/hyperliquid/cli/reference/signer-renew) | Grants a fresh vault agent and Hyperliquid agent, and revokes the old vault agent |
+| [`totalis signer revoke`](/hyperliquid/cli/reference/signer-revoke) | Revokes both agents and deletes them from the keychain. The API key stays |
+| [`totalis logout`](/hyperliquid/cli/reference/logout) | Revokes the API key and both agents, then deletes them from the keychain |
+
+Run `totalis signer renew` before the vault grant expires. A command refused for a missing or expired key exits 3,
+and its message says whether to run `totalis login` or `totalis signer renew`.
+
+## API keys for bots
+
+`totalis keys` manages your account's scoped `ttk_` API keys, or a maker vault's with `--maker <id>`. Key management
+accepts only a signed-in session, so each command signs in with your main wallet and signs out when done.
+
+| Command | What it does |
+| --- | --- |
+| [`totalis keys list`](/hyperliquid/cli/reference/keys-list) | Lists live keys. `--all` adds revoked and expired ones |
+| [`totalis keys create`](/hyperliquid/cli/reference/keys-create) | Makes a key from `--preset` or `--scopes`. The secret is shown once, or written to a new file with `--out` |
+| [`totalis keys rotate`](/hyperliquid/cli/reference/keys-rotate) | Replaces a key with one of the same label and scopes. The old one keeps working for `--overlap` seconds |
+| [`totalis keys revoke`](/hyperliquid/cli/reference/keys-revoke) | Revokes a key at once |
+
+```bash
+totalis keys create --name taker-bot --preset TAKER --out taker-bot.key
+```
+
+The profile's own login key is left to `totalis login`, which rotates it, and `totalis logout`, which revokes it.
+
+## Ledger
+
+In the browser, a Ledger signs through your wallet extension. Maker controller commands such as
+[`maker onboard`](/hyperliquid/cli/reference/maker-onboard) also take `--ledger` to sign HyperEVM transactions on a
+Ledger over USB, with its Ethereum app open and Blind signing on.

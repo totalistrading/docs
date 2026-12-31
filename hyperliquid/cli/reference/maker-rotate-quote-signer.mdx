@@ -1,0 +1,335 @@
+---
+title: "totalis maker rotate-quote-signer"
+sidebarTitle: "maker rotate-quote-signer"
+description: "Replace the maker's quote signer and retire the old one"
+---
+
+Set a new quote signer (a fresh key with --generate, the default when no address is named), wait until Totalis indexes it, then wait until the bot confirms with it and retire the old signer: the CLI never sets it again and deletes its key if the keychain holds it. The vault holds one quote signer, so the old one stops counting as soon as the new one is indexed: have the bot ready to load the new key. Totalis takes a confirm only from the signer indexed when the quote was published, so an accept the maker confirms after the switch is the bot reporting the new signer live; --live-within sets how long to wait for one (default 10 minutes; 0 not to wait, deleting the old key at once). The controller pays the gas in HYPE: makers are never sponsored.
+
+## Usage
+
+```bash
+totalis maker rotate-quote-signer [<address>] [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<address>` | No | The new quote signer's address; or pass --generate |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--generate` | Make a fresh quote-signer key, kept in the OS keychain (or --keystore-out); only its address is printed |
+| `--keystore-out <path>` | With --generate: write the key to this new encrypted keystore file (mode 0600) for the bot's host instead of the keychain; password from TOTALIS_SIGNER_KEYSTORE_PASSWORD or a prompt |
+| `--rpc <url>` | The HyperEVM JSON-RPC URL to send through (default: Hyperliquid's public RPC) |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+| `--ledger` | Sign as the controller with a Ledger over USB (its Ethereum app open, Blind signing on), instead of a key |
+| `--ledger-path <path>` | The controller's derivation path on the Ledger (default 44'/60'/0'/0/0) |
+| `--live-within <minutes>` | How long to wait for the bot to quote with the new signer (default 10; 0 not to wait) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Rotate to a fresh key in the keychain, then wait for the bot to confirm with it:
+
+```bash
+totalis maker rotate-quote-signer --key-file controller.json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema maker rotate-quote-signer` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis maker rotate-quote-signer --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "maker_id": {
+                  "type": "string"
+                },
+                "controller": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "Signs and pays the gas"
+                },
+                "previous": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The current quote signer; the zero address for none"
+                },
+                "signer": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The new quote signer"
+                },
+                "generated": {
+                  "type": "boolean",
+                  "description": "Whether the new signer is a fresh key made by this command"
+                },
+                "key_home": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "keychain": {
+                              "type": "string",
+                              "description": "The OS keychain account (service \"totalis\") holding the key"
+                            }
+                          },
+                          "required": [
+                            "keychain"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "keystore": {
+                              "type": "string",
+                              "description": "The encrypted keystore file holding the key"
+                            }
+                          },
+                          "required": [
+                            "keystore"
+                          ]
+                        }
+                      ],
+                      "description": "Where a generated key is kept; null for a named address"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "gas": {
+                  "type": "object",
+                  "properties": {
+                    "units": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "Gas units setQuoteSigner may take"
+                    },
+                    "needed": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "In HYPE wei"
+                    },
+                    "balance": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "In HYPE wei"
+                    },
+                    "max_fee_per_gas": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "In wei per gas"
+                    }
+                  },
+                  "required": [
+                    "units",
+                    "needed",
+                    "balance",
+                    "max_fee_per_gas"
+                  ]
+                }
+              },
+              "required": [
+                "maker_id",
+                "controller",
+                "previous",
+                "signer",
+                "generated",
+                "key_home",
+                "gas"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pending": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "enum": [
+                        "open",
+                        "approve",
+                        "deposit",
+                        "withdraw",
+                        "set-signer"
+                      ]
+                    },
+                    "hash": {
+                      "type": "string",
+                      "pattern": "^0x[0-9a-fA-F]*$",
+                      "description": "Its transaction"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "hash"
+                  ],
+                  "description": "A transaction an earlier run sent, waited for first"
+                }
+              },
+              "required": [
+                "pending"
+              ],
+              "description": "An earlier run saved a transaction: this run only waits for it, then stops without sending"
+            }
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "maker_id": {
+              "type": "string"
+            },
+            "previous": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The signer replaced, now retired"
+            },
+            "signer": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The quote signer now"
+            },
+            "transaction": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The setQuoteSigner transaction"
+            },
+            "key_home": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "keychain": {
+                          "type": "string",
+                          "description": "The OS keychain account (service \"totalis\") holding the key"
+                        }
+                      },
+                      "required": [
+                        "keychain"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "keystore": {
+                          "type": "string",
+                          "description": "The encrypted keystore file holding the key"
+                        }
+                      },
+                      "required": [
+                        "keystore"
+                      ]
+                    }
+                  ],
+                  "description": "Where a generated key is kept; null for a named address"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "indexed": {
+              "anyOf": [
+                {
+                  "type": "boolean",
+                  "description": "Whether Totalis has indexed the change: from then on the previous signer's quotes are refused; null when Totalis couldn't be read to tell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "live": {
+              "anyOf": [
+                {
+                  "type": "boolean",
+                  "description": "Whether the bot confirmed an accept with the new signer in time; null when not waited for, not indexed yet, or Totalis couldn't be read to tell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "old_key_deleted": {
+              "type": "boolean",
+              "description": "Whether the previous signer's key was in the CLI's keychain and is now deleted"
+            },
+            "unread": {
+              "type": "boolean",
+              "description": "Whether a Totalis read failed after the change was mined, so indexed or live is unknown rather than false"
+            }
+          },
+          "required": [
+            "maker_id",
+            "previous",
+            "signer",
+            "transaction",
+            "key_home",
+            "indexed",
+            "live",
+            "old_key_deleted",
+            "unread"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

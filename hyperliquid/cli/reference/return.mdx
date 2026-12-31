@@ -1,0 +1,191 @@
+---
+title: "totalis return"
+sidebarTitle: "return"
+description: "Move your Cash back to your own HyperCore account"
+---
+
+Move the free cash in the vault, and your wallet's USDC once there is at least $1, to your own account's HyperCore spot balance, where Hyperliquid can use it. Cash staked in open positions stays put. If your account has no HyperCore account yet, Hyperliquid takes a one-time $1 fee from what arrives to create it; the preview shows it. Your main wallet signs: in the browser, or with --key-file or TOTALIS_PRIVATE_KEY. For accounts with an external wallet; Totalis moves an app wallet's cash itself.
+
+## Usage
+
+```bash
+totalis return [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+See what would move, signing nothing:
+
+```bash
+totalis return --dry-run
+```
+
+Move it, after a preview and a confirm:
+
+```bash
+totalis return
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema return` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis return --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "from_vault": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Free vault cash that moves, in USDC base units (10^-6)"
+            },
+            "from_wallet": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Wallet USDC deposited first, in USDC base units; 0 under $1"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Everything that moves, in USDC base units"
+            },
+            "activation_fee": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "Hyperliquid's setup fee taken from what arrives, in USDC base units; 0 when the HyperCore account exists"
+            },
+            "arrives": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What reaches HyperCore, in USDC base units"
+            }
+          },
+          "required": [
+            "account",
+            "from_vault",
+            "from_wallet",
+            "amount",
+            "activation_fee",
+            "arrives"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "exit_id": {
+              "type": "string",
+              "description": "The move's ID, for 'totalis return-status'"
+            },
+            "status": {
+              "enum": [
+                "QUEUED",
+                "DISPATCHED",
+                "ATTEMPT_FAILED",
+                "SENT",
+                "CREDITED",
+                "RECOVERED",
+                "FAILED",
+                "ABANDONED"
+              ],
+              "description": "CREDITED: it reached HyperCore; RECOVERED, FAILED, ABANDONED: it ended without moving"
+            },
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "USDC leaving the vault, in base units (10^-6); null when not known yet"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "activation_fee_accepted": {
+              "type": "boolean",
+              "description": "Hyperliquid's $1 setup fee may be taken from what arrives, if this created the HyperCore account"
+            },
+            "credited_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "When HyperCore credited it; null until then"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "exit_id",
+            "status",
+            "amount",
+            "activation_fee_accepted",
+            "credited_at",
+            "created_at"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

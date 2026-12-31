@@ -1,0 +1,267 @@
+---
+title: "totalis withdrawal continue"
+sidebarTitle: "withdrawal continue"
+description: "Take the saved withdrawal on from where it stands"
+---
+
+Take the open withdrawal saved on this computer on from where it stands, as confirmed when it started: nothing already signed is signed again. It follows a payout in flight, or signs what's left once cash has finished moving. If your Cash no longer covers it, it closes with nothing sent.
+
+## Usage
+
+```bash
+totalis withdrawal continue [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema withdrawal continue` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis withdrawal continue --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "intent_id": {
+              "type": "string"
+            },
+            "destination": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "Where it goes"
+            },
+            "network": {
+              "enum": [
+                "HYPEREVM",
+                "HYPERCORE"
+              ]
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What reaches the destination, in USDC base units (10^-6)"
+            },
+            "fees": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "HYPERLIQUID_SEND",
+                      "HYPERLIQUID_ACTIVATION"
+                    ]
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$",
+                    "description": "USDC base units"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "amount"
+                ]
+              },
+              "description": "Hyperliquid's fees, taken on top"
+            },
+            "total": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What leaves your Cash, fees included, in USDC base units"
+            },
+            "started_at": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "OPEN",
+                "PAID",
+                "CLOSED"
+              ]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Why it closed with nothing paid, such as CANCELLED or NOT_SENT"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "step": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "CORE_SEND",
+                    "PAYOUT"
+                  ],
+                  "description": "The signed step in flight"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "withdrawal_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The payout's withdrawal ID, once admitted"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "intent_id",
+            "destination",
+            "network",
+            "amount",
+            "fees",
+            "total",
+            "started_at",
+            "state",
+            "reason",
+            "step",
+            "withdrawal_id"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "paid",
+                "pending"
+              ],
+              "description": "paid: it landed; pending: not finished, take it on with 'totalis withdrawal continue'"
+            },
+            "step": {
+              "enum": [
+                "PAYOUT",
+                "CORE_SEND",
+                "CREDIT",
+                "IN_TRANSIT",
+                "UNREAD"
+              ],
+              "description": "What it's waiting on; only when pending"
+            },
+            "intent_id": {
+              "type": "string",
+              "description": "The withdrawal's ID"
+            },
+            "destination": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "Where it goes"
+            },
+            "network": {
+              "enum": [
+                "HYPEREVM",
+                "HYPERCORE"
+              ]
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What reaches the destination, in USDC base units (10^-6)"
+            },
+            "fees": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "HYPERLIQUID_SEND",
+                      "HYPERLIQUID_ACTIVATION"
+                    ]
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$",
+                    "description": "USDC base units"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "amount"
+                ]
+              },
+              "description": "Hyperliquid's fees, taken on top"
+            },
+            "total": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What leaves your Cash, fees included, in USDC base units"
+            }
+          },
+          "required": [
+            "status",
+            "intent_id",
+            "destination",
+            "network",
+            "amount",
+            "fees",
+            "total"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

@@ -1,0 +1,359 @@
+---
+title: "totalis maker status"
+sidebarTitle: "maker status"
+description: "Show a maker's readiness, capital, quoting and refusal rate"
+---
+
+Show the checklist from nothing to quoting: whether the maker is opened and admitted, its quote signer, its vault capital, its quoting keys, its live quotes, and over the last 48 hours its fill rate and how many accepts it declined or let time out. Totalis ranks a maker's quotes last while its refusals over 7 days reach 30% of its answered accepts, or of 20 when it answered fewer; status checks only the last 48 hours against that test, since quote history keeps no more, so the venue's count can differ. The controller signs in (in the browser, or with --key-file or TOTALIS_PRIVATE_KEY) and is signed out after. A bot can read with its quoting key instead: set TOTALIS_MAKER_KEY and name the maker. Sends nothing.
+
+## Usage
+
+```bash
+totalis maker status [<maker>] [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<maker>` | No | The maker's ID: by default the maker the controller wallet opened; required with TOTALIS_MAKER_KEY |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Sign in as the controller and show its maker's checklist:
+
+```bash
+totalis maker status
+```
+
+Read maker 12 with its quoting key, no sign-in:
+
+```bash
+TOTALIS_MAKER_KEY=ttk_... totalis maker status 12
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema maker status` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis maker status --json",
+  "type": "object",
+  "properties": {
+    "maker_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "Null when the controller has no maker yet"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "readiness": {
+      "anyOf": [
+        {
+          "enum": [
+            "READY",
+            "PENDING",
+            "RESTRICTED",
+            "NOT_INDEXED",
+            "SETUP_REQUIRED",
+            "WALLET_REQUIRED",
+            "OWNERSHIP_CONFLICT"
+          ],
+          "description": "READY: admitted and may quote. Null when read with a quoting key (TOTALIS_MAKER_KEY), which can't see it"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "capital": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "context": {
+              "type": "object",
+              "properties": {
+                "as_of": {
+                  "type": "string",
+                  "description": "ISO 8601"
+                },
+                "freshness": {
+                  "enum": [
+                    "CURRENT",
+                    "STALE",
+                    "UNAVAILABLE"
+                  ]
+                }
+              },
+              "required": [
+                "as_of",
+                "freshness"
+              ]
+            },
+            "controller": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "signer": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The quote signer; the zero address when none is set and the maker can't quote"
+            },
+            "vault_gross": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "What the maker vault holds; null when it couldn't be established, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "free_collateral": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "Collateral headroom; null when it couldn't be established, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "context",
+            "controller",
+            "signer",
+            "vault_gross",
+            "free_collateral"
+          ],
+          "description": "The maker's capital as GET /v1/makers/{maker_id}/capital answers it; null with no maker"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "keys": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "active": {
+              "type": "integer",
+              "description": "Active API keys of the maker"
+            },
+            "quoting": {
+              "type": "integer",
+              "description": "Of those, keys that can quote"
+            }
+          },
+          "required": [
+            "active",
+            "quoting"
+          ],
+          "description": "Null when read with a quoting key"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "quoting": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "live": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "description": "Live quotes; null when 50 or more"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "live_at_least": {
+              "type": "integer",
+              "description": "Live quotes counted, at most 50"
+            },
+            "window_hours": {
+              "type": "integer",
+              "description": "The hours the figures below cover"
+            },
+            "fill_rate": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "submitted_count": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "Quotes published"
+                    },
+                    "filled_count": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "Of those, filled"
+                    },
+                    "fill_rate_bps": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "filled over published, in basis points; null when none were published"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "submitted_count",
+                    "filled_count",
+                    "fill_rate_bps"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "refusals": {
+              "type": "object",
+              "properties": {
+                "answered": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "description": "Entry accepts the maker answered; null when there were too many quotes to count here"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "confirmed": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "description": "Of those, confirmed; null when there were too many quotes to count here"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "declined": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "description": "Of those, declined; null when there were too many quotes to count here"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "timed_out": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "description": "Of those, left to time out; null when there were too many quotes to count here"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "refusal_bps": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "description": "declined and timed out over answered, in basis points; null when none were answered or not counted"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "at_rank_last_rate": {
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "description": "Whether this window's refusals reach the rate at which Totalis ranks the maker's quotes last; null when not counted"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "answered",
+                "confirmed",
+                "declined",
+                "timed_out",
+                "refusal_bps",
+                "at_rank_last_rate"
+              ]
+            }
+          },
+          "required": [
+            "live",
+            "live_at_least",
+            "window_hours",
+            "fill_rate",
+            "refusals"
+          ],
+          "description": "Null with no maker"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "maker_id",
+    "readiness",
+    "capital",
+    "keys",
+    "quoting"
+  ]
+}
+```
+
+</Accordion>

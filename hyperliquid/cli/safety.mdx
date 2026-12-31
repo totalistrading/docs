@@ -1,0 +1,100 @@
+---
+title: 'Safety model'
+sidebarTitle: 'Safety'
+icon: 'shield'
+description: 'How totalis previews, confirms, caps and floors every money move, and what to do when a response is lost.'
+---
+
+## Effects
+
+Every command declares one effect. `totalis help --json` lists it per command, and each
+[reference page](/hyperliquid/cli/reference/exit-codes) states it.
+
+| Effect | Means | Examples |
+| --- | --- | --- |
+| `read` | Changes nothing | `markets`, `quote`, `positions`, `signer status` |
+| `account` | Changes keys, agents or settings, and moves no money | `login`, `keys create`, `config set` |
+| `money` | Moves money or signs for it | `combo open`, `cashout`, `single buy`, `withdraw`, `maker onboard` |
+
+## Every money move: preview, then confirm
+
+<Steps>
+  <Step title="Preview">
+    The CLI builds the whole action (quote, fees, payout, destination, signer) and shows it on stderr before
+    anything is signed. This happens with `--yes` too.
+  </Step>
+  <Step title="Confirm">
+    At a terminal it asks `y/N` with the amount restated. Ctrl-C or Ctrl-D is a no. Where no one can answer and
+    `--yes` isn't given, it exits 2 before building anything, so it never waits for input that can't come.
+  </Step>
+  <Step title="Sign and send">
+    It signs with the key the preview named. Where Totalis takes an idempotency key, the whole run sends under one,
+    so a retry inside the run never moves money twice.
+  </Step>
+</Steps>
+
+If a quote expires before it is signed, the CLI quotes again and shows the new preview. `--yes` confirms what a
+preview shows and nothing else.
+
+| Flag | What it does |
+| --- | --- |
+| `--dry-run` | Shows the preview and stops: nothing is signed or sent. Under `--json` the preview prints on stdout |
+| `-y`, `--yes` | Confirms without asking. Needed in scripts, where no one can answer |
+
+A good habit for scripts and agents: run the move with `--dry-run --json`, show the preview to the person, and run
+it with `--yes` only once they agree.
+
+## Caps
+
+A profile can cap what one move stakes or withdraws. A move over a cap exits 6, dry runs included.
+
+```bash
+totalis config set max-stake 50 --profile bot
+totalis config set max-withdraw 100 --profile bot
+totalis config set max-stake none --profile bot    # remove the cap
+```
+
+| Setting | Caps | Applies to |
+| --- | --- | --- |
+| `max-stake` | The most one trade may stake, in USDC | `combo open`, `single buy` |
+| `max-withdraw` | The most one withdrawal may move, in USDC | `withdraw`, `maker vault withdraw` |
+
+Caps have no flag or environment variable that overrides them for one command. They are profile settings, though:
+anything allowed to run `totalis config set` on the profile can change them. They guard against mistakes, not
+against an agent trusted to edit its own configuration. For agents, the [MCP server](/hyperliquid/cli/mcp) adds its
+own caps.
+
+## Floors
+
+Moves that take a price also take a floor, so a price that moves between the preview and the send is refused
+rather than taken.
+
+| Command | Floor | Without it |
+| --- | --- | --- |
+| [`combo open`](/hyperliquid/cli/reference/combo-open) | `--min-payout <usdc>`: the least it may pay if every leg wins, after fees | The previewed net payout |
+| [`cashout`](/hyperliquid/cli/reference/cashout) | `--min <usdc>`: the least you'll take, after fees | No floor |
+
+A quote or bid below the floor stops the move with exit 7.
+
+## Your wallet's key
+
+The CLI never sees the key of a wallet that signs in the browser. Login keeps scoped agents in the OS keychain,
+and they can't send money anywhere but your own wallet ([what each key can do](/hyperliquid/cli/login-and-signers#log-in)).
+A headless login reads the main wallet's key from a keystore file or `TOTALIS_PRIVATE_KEY`, and the CLI warns when
+it does. No key or secret is ever taken as an argument, logged, or written to the config file.
+
+## When a response is lost
+
+Exit 10 means no response arrived. The move may still have gone through. Some failures after a send exit with
+another code and say the same thing: under `--json` the error has `"may_still_run": true`.
+
+Never resend blindly. Read the error first: its message and `hint` name what to check.
+
+| The move | Check with |
+| --- | --- |
+| `combo open` | `totalis position <position_id>`, with the position ID the error names, or `totalis positions --open` |
+| An IOC `single buy` or `single sell` | `totalis single status <intent-id>` |
+| `withdraw` | `totalis withdrawal continue`, which reads where it stands and takes it on |
+
+Only once the check shows the move did not happen, run it again. Every exit code is on
+[Exit codes](/hyperliquid/cli/reference/exit-codes).

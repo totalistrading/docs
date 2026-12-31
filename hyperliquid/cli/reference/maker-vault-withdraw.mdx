@@ -1,0 +1,228 @@
+---
+title: "totalis maker vault withdraw"
+sidebarTitle: "maker vault withdraw"
+description: "Pay USDC out of the maker vault's free collateral"
+---
+
+Withdraw free collateral from the maker vault with the controller's withdrawMaker transaction on HyperEVM, paid at once to the controller or --to. After the confirm, the controller signs in to check the vault may pay that much out now; collateral backing open positions and pending fills stays. The controller pays the gas in HYPE: makers are never sponsored. The profile's max-withdraw cap applies.
+
+## Usage
+
+```bash
+totalis maker vault withdraw <amount> [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap. The cap it's checked against is `max-withdraw` (`totalis config set max-withdraw <usdc>`).
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<amount>` | Yes | USDC, like 250 |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--to <address>` | Where the USDC goes on HyperEVM (default: the controller) |
+| `--trust-address` | With --yes, send to a --to address this profile hasn't sent to before |
+| `--rpc <url>` | The HyperEVM JSON-RPC URL to send through (default: Hyperliquid's public RPC) |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+| `--ledger` | Sign as the controller with a Ledger over USB (its Ethereum app open, Blind signing on), instead of a key |
+| `--ledger-path <path>` | The controller's derivation path on the Ledger (default 44'/60'/0'/0/0) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Take $250 of free collateral back to the controller:
+
+```bash
+totalis maker vault withdraw 250 --key-file controller.json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema maker vault withdraw` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis maker vault withdraw --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "maker_id": {
+                  "type": "string"
+                },
+                "controller": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "Signs and pays the gas"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "Paid out of the maker vault's free collateral, in USDC base units (10^-6)"
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "Where the USDC goes on HyperEVM"
+                },
+                "vault": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "What the maker vault holds now, in USDC base units (10^-6)"
+                },
+                "gas": {
+                  "type": "object",
+                  "properties": {
+                    "needed": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "The most the transactions may take, in HYPE wei (10^-18)"
+                    },
+                    "balance": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What the controller holds, in HYPE wei (10^-18)"
+                    },
+                    "max_fee_per_gas": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "The fee cap they're signed with, in wei per gas"
+                    }
+                  },
+                  "required": [
+                    "needed",
+                    "balance",
+                    "max_fee_per_gas"
+                  ],
+                  "description": "Makers are never sponsored: the controller pays"
+                }
+              },
+              "required": [
+                "maker_id",
+                "controller",
+                "amount",
+                "to",
+                "vault",
+                "gas"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pending": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "enum": [
+                        "open",
+                        "approve",
+                        "deposit",
+                        "withdraw",
+                        "set-signer"
+                      ]
+                    },
+                    "hash": {
+                      "type": "string",
+                      "pattern": "^0x[0-9a-fA-F]*$",
+                      "description": "Its transaction"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "hash"
+                  ],
+                  "description": "A transaction an earlier run sent, waited for first"
+                }
+              },
+              "required": [
+                "pending"
+              ],
+              "description": "An earlier run saved a transaction: this run only waits for it, then stops without sending"
+            }
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "maker_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "USDC base units (10^-6)"
+            },
+            "vault": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "What the maker vault holds after; null when it couldn't be read after the move, in USDC base units (10^-6)"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transaction": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            }
+          },
+          "required": [
+            "maker_id",
+            "amount",
+            "vault",
+            "transaction"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

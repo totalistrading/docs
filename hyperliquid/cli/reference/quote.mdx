@@ -1,0 +1,172 @@
+---
+title: "totalis quote"
+sidebarTitle: "quote"
+description: "Price a position without taking it"
+---
+
+Ask makers to quote a position, the way `totalis combo open` does, and show the best quote net of fees: what it pays if every leg wins, the fees, the odds and when it expires. Nothing is accepted: the request is cancelled once a quote is in. One leg prices a single position; two to eight make a Combo, at most one per question. Makers quote only accounts that can fund the stake, so this needs `totalis login` and the stake in your balance.
+
+## Usage
+
+```bash
+totalis quote <legs>... [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<legs>...` | Yes | One to eight legs, each &#60;market&#62;:&#60;side&#62;, for example 78421:YES or "wizards raptors:TOR" |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--stake <usdc>` | What you'd stake, in USDC, before the entry fee |
+| `--wait <seconds>` | How long to wait for a first quote (default 10, at most 60) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Price $25 on one side of one game:
+
+```bash
+totalis quote 78421:WAS --stake 25
+```
+
+Price a two-leg Combo, as JSON:
+
+```bash
+totalis quote 78421:WAS 78423:OKC --stake 10 --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema quote` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis quote --json",
+  "type": "object",
+  "properties": {
+    "rfq_id": {
+      "type": "string",
+      "description": "The request, cancelled once quoted"
+    },
+    "accepted": {
+      "const": false
+    },
+    "legs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "outcome_id": {
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "YES",
+              "NO"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "description": "The side's own name"
+          },
+          "title": {
+            "type": "string",
+            "description": "The market's title"
+          }
+        },
+        "required": [
+          "outcome_id",
+          "side",
+          "label",
+          "title"
+        ]
+      }
+    },
+    "quote": {
+      "type": "object",
+      "properties": {
+        "quote_id": {
+          "type": "string"
+        },
+        "maker_id": {
+          "type": "string"
+        },
+        "stake": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What you stake, entry fee included, in USDC base units (10^-6)"
+        },
+        "entry_fee": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "The entry fee, out of the stake, in USDC base units (10^-6)"
+        },
+        "taker_fee_bps": {
+          "type": "integer",
+          "description": "The entry fee, in basis points"
+        },
+        "payout": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What it pays if every leg wins, before the profit fee, in USDC base units (10^-6)"
+        },
+        "profit_fee_bps": {
+          "type": "integer",
+          "description": "The profit fee on winnings, in basis points"
+        },
+        "net_payout": {
+          "type": "string",
+          "pattern": "^-?[0-9]+$",
+          "description": "What it pays if every leg wins, after the profit fee, in USDC base units (10^-6)"
+        },
+        "odds": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "description": "net_payout over stake, to two decimals, rounded down"
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "When the quote expires, ISO 8601"
+        }
+      },
+      "required": [
+        "quote_id",
+        "maker_id",
+        "stake",
+        "entry_fee",
+        "taker_fee_bps",
+        "payout",
+        "profit_fee_bps",
+        "net_payout",
+        "odds",
+        "expires_at"
+      ]
+    }
+  },
+  "required": [
+    "rfq_id",
+    "accepted",
+    "legs",
+    "quote"
+  ]
+}
+```
+
+</Accordion>

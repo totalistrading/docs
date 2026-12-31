@@ -36,6 +36,19 @@ script. Edit the tables at the top of the script, not the generated files.
 `--check` on either script fails when the committed files are stale. `scripts/hyperliquid_openapi.py` also stops
 on a schema title used twice, since generated clients name models by title and drop the clash.
 
+## CLI command reference
+
+The pages under `hyperliquid/cli/reference/` are generated from the totalis CLI's command definitions in
+hip4-backend (`clients/cli`, `npm run docs` there). Copy them in from a hip4-backend checkout on current `main`:
+
+```
+python3 scripts/hyperliquid_cli.py --backend ../hip4-backend
+```
+
+It writes the pages and the CLI group's "Command reference" in `docs.json`; `--check` fails when either is stale.
+The hand-written CLI pages (`hyperliquid/cli/*.mdx`) are listed in its `HAND_WRITTEN` table. Edit those pages, not
+the generated ones.
+
 ## Publishing changes
 
 Install our GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app) to propagate changes from your repo to your deployment. Changes are deployed to production automatically after pushing to the default branch.

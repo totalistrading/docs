@@ -1,0 +1,108 @@
+---
+title: "totalis maker forget-sent"
+sidebarTitle: "maker forget-sent"
+description: "Forget a saved controller transaction another one replaced, once the chain proves it"
+---
+
+Maker commands save each controller transaction before sending it and wait for its receipt before sending another, so one can't land twice. If another transaction from the controller took its nonce (sent from another wallet or tool), the saved one never lands and every run stops with TX_UNCONFIRMED. Name that other transaction: once it's mined, from the controller, at the saved one's nonce, and the saved one has no receipt, the saved one can never land and is forgotten. Sends and signs nothing. If that transaction made the same call and succeeded (a fee bump), the saved move is done: don't run it again. Otherwise check what it did before running the command again: a deposit or withdrawal moves the amount you name, so a retry after a move that already happened moves it twice.
+
+## Usage
+
+```bash
+totalis maker forget-sent <controller> [flags]
+```
+
+## Effect
+
+Changes your account's setup (keys, agents or settings), but moves no money.
+
+## Arguments
+
+| Argument | Required | Description |
+| --- | --- | --- |
+| `<controller>` | Yes | The maker's controller address |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--replaced-by <hash>` | The mined transaction that took the saved one's nonce |
+| `--rpc <url>` | The HyperEVM JSON-RPC URL to read through (default: Hyperliquid's public RPC) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Forget the saved transaction another one replaced:
+
+```bash
+totalis maker forget-sent 0x1111111111111111111111111111111111111111 --replaced-by 0xabc…
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema maker forget-sent` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis maker forget-sent --json",
+  "type": "object",
+  "properties": {
+    "forgotten": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "enum": [
+            "open",
+            "approve",
+            "deposit",
+            "withdraw",
+            "set-signer"
+          ]
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]*$",
+          "description": "The saved transaction, which can never land"
+        },
+        "nonce": {
+          "type": "string",
+          "description": "Its nonce"
+        }
+      },
+      "required": [
+        "step",
+        "hash",
+        "nonce"
+      ]
+    },
+    "replaced_by": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]*$",
+      "description": "The mined transaction that took that nonce"
+    },
+    "replacement": {
+      "enum": [
+        "same_move_succeeded",
+        "same_move_reverted",
+        "other"
+      ],
+      "description": "same_move_succeeded: it made the saved call and succeeded, so the move is done; same_move_reverted: it made the saved call and reverted, so the move didn't happen; other: it made a different call, so check what it did before retrying"
+    }
+  },
+  "required": [
+    "forgotten",
+    "replaced_by",
+    "replacement"
+  ]
+}
+```
+
+</Accordion>

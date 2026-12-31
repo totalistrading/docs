@@ -1,0 +1,554 @@
+---
+title: "totalis balance"
+sidebarTitle: "balance"
+description: "Show where your money is"
+---
+
+Show your Totalis balance (available, staked in open Combos, open singles at the mark, claimable), your HyperCore spot USDC and tokens (what's on hold included), USDC at your address on the other networks a deposit can start from, and anything still moving. Everything is read live; nothing is cached. An amount that couldn't be read shows as unknown, never as $0.
+
+## Usage
+
+```bash
+totalis balance [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--network <name>` | Read only one place: all, totalis, hyperliquid, ethereum, base, arbitrum, optimism, polygon, avalanche, ink (default all) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Everything, everywhere:
+
+```bash
+totalis balance
+```
+
+Only HyperCore spot:
+
+```bash
+totalis balance --network hyperliquid
+```
+
+Exact decimal strings for scripts:
+
+```bash
+totalis balance --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema balance` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis balance --json",
+  "type": "object",
+  "properties": {
+    "account": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]*$",
+      "description": "The account's address"
+    },
+    "totalis": {
+      "type": "object",
+      "properties": {
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "UNKNOWN"
+          ],
+          "description": "UNKNOWN when any of it couldn't be read as current"
+        },
+        "available": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Spendable now, wallet and vault together: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wallet": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "In the account's HyperEVM wallet: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vault_free": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Free in the vault: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_cost": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Staked in open Combos, at cost: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "claimable_profit": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Profit waiting to be claimed: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_off_cash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Still in earlier vaults: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Cash and open Combos on Totalis; open singles are in singles: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_positions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "description": "How many Combos are open; null when unread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "singles": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "string",
+                    "description": "The quote asset: USDC, or USDH for mainnet outcomes 0 to 83"
+                  },
+                  "open": {
+                    "type": "integer",
+                    "description": "How many singles are open"
+                  },
+                  "cost": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                        "description": "What their shares cost, in the asset; null when unknown"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                        "description": "What their shares are worth at the mark now, in the asset; null when a mark is unknown"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "asset",
+                  "open",
+                  "cost",
+                  "value"
+                ]
+              },
+              "description": "Open singles (HyperCore outcome shares) per quote asset; not in total, which counts Combos and cash. null when unread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "freshness",
+        "available",
+        "wallet",
+        "vault_free",
+        "open_cost",
+        "claimable_profit",
+        "run_off_cash",
+        "total",
+        "open_positions",
+        "singles"
+      ],
+      "description": "Absent when --network names another place"
+    },
+    "in_flight": {
+      "type": "object",
+      "properties": {
+        "vault_deposits": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Deposits into the vault still landing: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vault_withdrawals": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Withdrawals from the vault still landing: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "core_exits": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Moves to HyperCore still landing: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wallet_reserved": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "description": "Held in the wallet for them: USDC as an exact decimal; null when it couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "has_unknown_operations": {
+          "anyOf": [
+            {
+              "type": "boolean",
+              "description": "An operation's outcome isn't known yet; balances may still change"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations_complete": {
+          "anyOf": [
+            {
+              "type": "boolean",
+              "description": "false when older operations past the newest page weren't checked"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "operation_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "Such as DEPOSIT_USER_AUTHORIZED, WITHDRAW_USER, CORE_EXIT, ACCEPT, SELL_BACK, CLAIM"
+                  },
+                  "amount": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                        "description": "USDC as an exact decimal"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "QUEUED, IN_FLIGHT, RETRYABLE or UNKNOWN"
+                  },
+                  "created_at": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operation_id",
+                  "kind",
+                  "amount",
+                  "status",
+                  "created_at"
+                ]
+              },
+              "description": "Operations still moving; null when they couldn't be read"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "saved_withdrawal": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "intent_id": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                  "description": "USDC as an exact decimal"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "Where it stands, in words"
+                }
+              },
+              "required": [
+                "intent_id",
+                "amount",
+                "state"
+              ],
+              "description": "An open withdrawal saved on this computer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "vault_deposits",
+        "vault_withdrawals",
+        "core_exits",
+        "wallet_reserved",
+        "has_unknown_operations",
+        "operations_complete",
+        "operations",
+        "saved_withdrawal"
+      ],
+      "description": "What's still moving; present with totalis"
+    },
+    "hypercore": {
+      "type": "object",
+      "properties": {
+        "usdc": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                  "description": "Spot USDC, on hold included, to 8 decimals"
+                },
+                "hold": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                  "description": "On hold"
+                }
+              },
+              "required": [
+                "total",
+                "hold"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "coin": {
+                    "type": "string"
+                  },
+                  "total": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "description": "In the token's own precision; negative when borrowed"
+                  },
+                  "hold": {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "outcome_id": {
+                            "type": "string"
+                          },
+                          "side": {
+                            "enum": [
+                              "YES",
+                              "NO"
+                            ]
+                          },
+                          "title": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "The market's title; null when unread"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "outcome_id",
+                          "side",
+                          "title"
+                        ],
+                        "description": "The single these shares are, for an outcome token"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "coin",
+                  "total",
+                  "hold",
+                  "outcome"
+                ]
+              },
+              "description": "Other spot tokens held"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "usdc",
+        "tokens"
+      ],
+      "description": "HyperCore spot as Hyperliquid states it; usdc and tokens are null when it couldn't be read. Absent when --network names another place"
+    },
+    "other_networks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "string"
+          },
+          "chain_id": {
+            "type": "integer"
+          },
+          "usdc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "description": "USDC at the account's address there; null when the network didn't answer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "network",
+          "chain_id",
+          "usdc"
+        ]
+      },
+      "description": "USDC on the other networks a deposit can start from, read only on mainnet"
+    }
+  },
+  "required": [
+    "account"
+  ]
+}
+```
+
+</Accordion>

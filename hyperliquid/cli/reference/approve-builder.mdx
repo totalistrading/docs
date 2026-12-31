@@ -1,0 +1,184 @@
+---
+title: "totalis approve builder"
+sidebarTitle: "approve builder"
+description: "Approve the Totalis builder fee on Hyperliquid, once"
+---
+
+Every single carries the Totalis builder fee, so Hyperliquid takes a single only once your account has approved it. This approves up to 1%, Hyperliquid's cap on an outcome order, so it never needs approving again; a single is charged 0.1% (10 bps) of a single's notional from about 83¢ a share, rising to 0.6% as the price falls to 0. Your main wallet signs: in the browser, or with --key-file or TOTALIS_PRIVATE_KEY. Nothing is signed when it's already approved.
+
+## Usage
+
+```bash
+totalis approve builder [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+See what would be approved, signing nothing:
+
+```bash
+totalis approve builder --dry-run
+```
+
+Approve it, after a preview and a confirm:
+
+```bash
+totalis approve builder
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema approve builder` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis approve builder --json",
+  "anyOf": [
+    {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "dry_run": {
+              "const": true
+            },
+            "preview": {
+              "type": "object",
+              "properties": {
+                "builder": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The Totalis builder address"
+                },
+                "max_fee_decibps": {
+                  "type": "integer",
+                  "description": "The fee it approves, in tenths of a basis point (1000 is 1%)"
+                },
+                "approved_decibps": {
+                  "type": "integer",
+                  "description": "The fee approved now; 0 for none, in tenths of a basis point (1000 is 1%)"
+                },
+                "account": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$"
+                },
+                "network": {
+                  "enum": [
+                    "Mainnet",
+                    "Testnet"
+                  ],
+                  "description": "The Hyperliquid network"
+                }
+              },
+              "required": [
+                "builder",
+                "max_fee_decibps",
+                "approved_decibps",
+                "account",
+                "network"
+              ]
+            }
+          },
+          "required": [
+            "dry_run",
+            "preview"
+          ],
+          "description": "--dry-run: what would be signed and sent; nothing was"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "idempotency_key": {
+              "type": "string",
+              "description": "The key it was sent under; a retry with it never moves money twice"
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "approved": {
+                  "const": true
+                },
+                "already": {
+                  "const": false,
+                  "description": "Approved by this run"
+                },
+                "builder": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-fA-F]*$",
+                  "description": "The Totalis builder address"
+                },
+                "max_fee_decibps": {
+                  "type": "integer",
+                  "description": "The fee approved, in tenths of a basis point (1000 is 1%)"
+                }
+              },
+              "required": [
+                "approved",
+                "already",
+                "builder",
+                "max_fee_decibps"
+              ]
+            }
+          },
+          "required": [
+            "idempotency_key",
+            "result"
+          ],
+          "description": "It went through"
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "approved": {
+          "const": true
+        },
+        "already": {
+          "const": true,
+          "description": "It was approved before: nothing was signed"
+        },
+        "builder": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]*$",
+          "description": "The Totalis builder address"
+        },
+        "max_fee_decibps": {
+          "type": "integer",
+          "description": "The fee approved, in tenths of a basis point (1000 is 1%)"
+        }
+      },
+      "required": [
+        "approved",
+        "already",
+        "builder",
+        "max_fee_decibps"
+      ]
+    }
+  ],
+  "description": "The guarded approval's output, or, when Hyperliquid already has the approval, that and nothing signed"
+}
+```
+
+</Accordion>

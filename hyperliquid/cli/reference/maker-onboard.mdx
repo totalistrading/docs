@@ -1,0 +1,396 @@
+---
+title: "totalis maker onboard"
+sidebarTitle: "maker onboard"
+description: "Open, fund and admit a maker, and issue its quoting key"
+---
+
+Walk a new maker from nothing to ready: open the maker vault from the controller wallet (a HyperEVM transaction), deposit USDC into it (--fund), wait until Totalis indexes and admits the maker, and issue the quoting bot's API key, which can quote but never move vault money. The controller signs and sends its own transactions and pays their gas in HYPE: makers are never sponsored, so the preview says how much gas each step may take and nothing is signed unless the controller holds it. Give the controller's key with --key-file or TOTALIS_PRIVATE_KEY, or sign on a Ledger with --ledger: the browser can't send HyperEVM transactions. Every step reads where things stand first, so running it again after a stop carries on from the first step not done: it never opens a second maker, deposits only while the vault is empty and keeps a quoting key it issued before.
+
+## Usage
+
+```bash
+totalis maker onboard [flags]
+```
+
+## Effect
+
+Moves money or signs for it. It shows a preview first and asks you to confirm: `--dry-run` only previews, and `--yes` confirms where no one can answer. It never moves more than the profile's cap.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-y`, `--yes` | Confirm without asking: needed where no one can answer, as in scripts |
+| `--dry-run` | Show what would be signed and sent, then stop: nothing is signed or sent |
+| `--fund <usdc>` | USDC to deposit into the maker vault from the controller, like 1000, while the vault is empty |
+| `--quote-signer <address>` | The wallet that signs the maker's quotes, when it isn't the controller; set only when the vault is opened |
+| `--key-out <path>` | Write the quoting key's secret to this new file (mode 0600) instead of printing it once; if the file can't be written, it is printed after all |
+| `--rpc <url>` | The HyperEVM JSON-RPC URL to send through (default: Hyperliquid's public RPC) |
+| `--key-file <path>` | Sign with the main wallet's keystore file instead of the browser (for bots; password from TOTALIS_KEYSTORE_PASSWORD or a prompt) |
+| `--ledger` | Sign as the controller with a Ledger over USB (its Ethereum app open, Blind signing on), instead of a key |
+| `--ledger-path <path>` | The controller's derivation path on the Ledger (default 44'/60'/0'/0/0) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+Onboard with $1,000 of capital, writing the quoting key to a file:
+
+```bash
+totalis maker onboard --key-file controller.json --fund 1000 --key-out quoting.key
+```
+
+See which steps are left and the gas they need, signing nothing:
+
+```bash
+totalis maker onboard --key-file controller.json --dry-run
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema maker onboard` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis maker onboard --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "const": true
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "controller": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The controller wallet: signs every step and pays the gas"
+            },
+            "quote_signer": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The wallet that signs the maker's quotes"
+            },
+            "vault": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$",
+              "description": "The vault contract"
+            },
+            "chain_id": {
+              "type": "string",
+              "description": "The HyperEVM chain"
+            },
+            "maker_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The maker the controller opened; null before it opens one"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "steps": {
+              "type": "object",
+              "properties": {
+                "pending": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "enum": [
+                        "open",
+                        "approve",
+                        "deposit",
+                        "withdraw",
+                        "set-signer"
+                      ]
+                    },
+                    "hash": {
+                      "type": "string",
+                      "pattern": "^0x[0-9a-fA-F]*$",
+                      "description": "Its transaction"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "hash"
+                  ],
+                  "description": "A transaction an earlier run sent, waited for first"
+                },
+                "open": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "const": "TODO"
+                        },
+                        "gas": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Gas units opening may take"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "gas"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "const": "DONE"
+                        },
+                        "maker_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "maker_id"
+                      ]
+                    }
+                  ]
+                },
+                "fund": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "const": "TODO"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "The deposit, in USDC base units (10^-6)"
+                        },
+                        "gas": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Gas units the approval and deposit may take"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "amount",
+                        "gas"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "const": "SKIPPED"
+                        },
+                        "vault": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "What the vault holds: a deposit is made only while it's empty, in USDC base units (10^-6)"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "vault"
+                      ]
+                    }
+                  ]
+                },
+                "admit": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "TODO"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ]
+                },
+                "key": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "TODO",
+                        "DONE"
+                      ],
+                      "description": "DONE: --key-out already holds an active quoting key of this maker"
+                    },
+                    "file": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "--key-out"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "file"
+                  ]
+                }
+              },
+              "required": [
+                "open",
+                "fund",
+                "admit",
+                "key"
+              ]
+            },
+            "gas": {
+              "type": "object",
+              "properties": {
+                "needed": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "The most these transactions may take, in HYPE wei (10^-18)"
+                },
+                "balance": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "What the controller holds, in HYPE wei (10^-18)"
+                },
+                "max_fee_per_gas": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+$",
+                  "description": "The fee cap they're signed with, in wei per gas"
+                }
+              },
+              "required": [
+                "needed",
+                "balance",
+                "max_fee_per_gas"
+              ]
+            }
+          },
+          "required": [
+            "controller",
+            "quote_signer",
+            "vault",
+            "chain_id",
+            "maker_id",
+            "steps",
+            "gas"
+          ]
+        }
+      },
+      "required": [
+        "dry_run",
+        "preview"
+      ],
+      "description": "--dry-run: what would be signed and sent; nothing was"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "idempotency_key": {
+          "type": "string",
+          "description": "The key it was sent under; a retry with it never moves money twice"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "maker_id": {
+              "type": "string"
+            },
+            "readiness": {
+              "const": "READY",
+              "description": "Admitted: it may quote"
+            },
+            "opened": {
+              "type": "boolean",
+              "description": "Whether this run opened the maker vault"
+            },
+            "quote_signer": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]*$"
+            },
+            "vault": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What the maker vault holds, in USDC base units (10^-6)"
+            },
+            "deposited": {
+              "type": "string",
+              "pattern": "^-?[0-9]+$",
+              "description": "What this run deposited; 0 for none, in USDC base units (10^-6)"
+            },
+            "key": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "The quoting key's ID"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "existing": {
+                  "type": "boolean",
+                  "description": "Kept from before rather than issued now"
+                },
+                "file": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "The file holding its secret; null when none"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "secret": {
+                  "type": "string",
+                  "description": "The quoting key's secret (ttk_…), shown this once: present when issued now without --key-out, or with --key-out when that file couldn't be written. Treat stdout as secret"
+                }
+              },
+              "required": [
+                "id",
+                "existing",
+                "file"
+              ]
+            }
+          },
+          "required": [
+            "maker_id",
+            "readiness",
+            "opened",
+            "quote_signer",
+            "vault",
+            "deposited",
+            "key"
+          ]
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "result"
+      ],
+      "description": "It went through"
+    }
+  ]
+}
+```
+
+</Accordion>

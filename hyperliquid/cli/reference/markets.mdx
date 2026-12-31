@@ -1,0 +1,269 @@
+---
+title: "totalis markets"
+sidebarTitle: "markets"
+description: "List markets and the outcome IDs trading commands take"
+---
+
+List the markets live on Totalis, one HIP-4 outcome per row, with each side's chance and what it's open for: singles when Totalis takes new positions on it, combos when a Combo may include it. A leg names a market by its ID (or a name that picks one) and a side: 78421:YES, or 78421:TOR by the side's own name.
+
+## Usage
+
+```bash
+totalis markets [flags]
+```
+
+## Effect
+
+Reads only: it changes nothing.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--search <words>` | Keep markets whose title has every word |
+| `--sport` | Keep sports markets (the same as --category sports) |
+| `--category <slug>` | Keep one category: crypto, economics, entertainment, esports, finance, politics, sports, tech, weather |
+| `--league <slug>` | Keep one league or subcategory, for example nba, epl or btc |
+| `--tradable` | Keep markets open for new positions now |
+| `--combo` | Keep markets a Combo may include now |
+| `--live` | Keep markets whose game is in play now, by Totalis's live game feed |
+| `--starts-before <time>` | Keep markets starting before a date, a UTC time or a time from now (6h, 2d) |
+
+Every command also takes the [global flags](/hyperliquid/cli/reference/exit-codes#global-flags), such as `--json`.
+
+## Examples
+
+NBA markets a Combo can include now:
+
+```bash
+totalis markets --league nba --combo
+```
+
+Find one game:
+
+```bash
+totalis markets --search "wizards raptors"
+```
+
+Everything starting in the next 12 hours, as JSON:
+
+```bash
+totalis markets --starts-before 12h --json
+```
+
+## Exit codes
+
+0 on success. A failure exits with a code that says what went wrong; see [exit codes](/hyperliquid/cli/reference/exit-codes).
+
+## JSON output
+
+With `--json`, the command prints one JSON document on stdout that meets this schema. `totalis schema markets` prints it too.
+
+<Accordion title="Output schema">
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "totalis markets --json",
+  "type": "object",
+  "properties": {
+    "markets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "outcome_id": {
+            "type": "string",
+            "description": "The market's ID: what a leg names, as <outcome_id>:<side>"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "CLOSED",
+              "UNSUPPORTED"
+            ]
+          },
+          "eligibility": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "ENABLED",
+                  "DISABLED"
+                ],
+                "description": "ENABLED: open for new singles"
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why not, when DISABLED"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "combo": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "OPEN",
+                  "CLOSED"
+                ],
+                "description": "OPEN: a Combo may include it now"
+              },
+              "closes_at": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$",
+                "description": "When Combos close to it, in Unix seconds"
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it's closed"
+              },
+              "opens_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?[0-9]+$",
+                    "description": "When it opens to Combos, in Unix seconds; null when unknown"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "sides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "side": {
+                  "enum": [
+                    "YES",
+                    "NO"
+                  ]
+                },
+                "coin": {
+                  "type": "string",
+                  "description": "The HyperCore coin its singles trade as"
+                },
+                "reference": {
+                  "type": "object",
+                  "properties": {
+                    "availability": {
+                      "enum": [
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    },
+                    "scale": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$",
+                      "description": "What the values below are over"
+                    },
+                    "chance": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "The side's chance, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "best_bid": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Best bid per share, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "best_ask": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Best ask per share, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "last_trade": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Last trade per share, as an integer over the side's scale: 0.62 is 62 with scale 100"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "availability"
+                  ]
+                }
+              },
+              "required": [
+                "side",
+                "coin",
+                "reference"
+              ]
+            }
+          },
+          "category": {
+            "description": "The category, as Totalis names it"
+          },
+          "dates": {
+            "description": "Start and result times, or null"
+          },
+          "question_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "The question it answers, such as \"2026/2027 English Premier League winner\"; listed when another market shares its title, null when unread"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome_id",
+          "title",
+          "status",
+          "eligibility",
+          "combo",
+          "sides"
+        ]
+      }
+    }
+  },
+  "required": [
+    "markets"
+  ]
+}
+```
+
+</Accordion>
