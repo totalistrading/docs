@@ -192,18 +192,25 @@ The wallet key controls your maker's funds. Anyone who has it can withdraw them.
 
 ### Headless
 
-For the one-wallet setup, fund your wallet (step 2). Then `examples/onboard.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) runs
-the rest: it signs in, opens and admits your maker, issues the quoting key, makes the first
-deposit and starts a bot. It prints the quoting key once: store it as `TOTALIS_MAKER_KEY`. Rerun it with that set
-to resume. Each step skips what is done, and it deposits only while the maker vault is empty.
+For the one-wallet setup, run the steps below from your own machine with your exported wallet key
+(`TOTALIS_WALLET_KEY`). Store the quoting key's secret as `TOTALIS_MAKER_KEY` when it is shown. If you stop
+part way, check what is done before you go on, since a second key or deposit is not undone: `waitForMaker`
+returns the maker you opened, [list your keys](#manage-keys), and
+[Get maker capital](/hyperliquid/api-reference/makers/get-maker-capital) shows the vault's balance.
+
+Then start a bot. `examples/node-bot.mjs` in the [SDK](/hyperliquid/sdk/overview#examples) quotes entries and
+logs each cash-out RFQ it skips:
 
 ```bash
-TOTALIS_WALLET_KEY=0x... TOTALIS_DEPOSIT=1000000000 node examples/onboard.mjs
+TOTALIS_ENVIRONMENT=production TOTALIS_MAKER_ID=... TOTALIS_MAKER_KEY=ttk_... TOTALIS_WALLET_KEY=0x... \
+  node node_modules/@totalis/hip4-client/examples/node-bot.mjs
 ```
 
-Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, call `startBot` from
-`examples/node-bot.mjs` with a HyperEVM RPC as `chain` and a `bid(rfq, position)` priced by
-[Price a cash-out](#price-a-cash-out).
+To bid on cash-outs, call its `startBot` with a HyperEVM RPC as `chain` and a `bid(rfq, position)` priced by
+[Price a cash-out](#price-a-cash-out). With a Totalis app wallet as the quote signer, as here, `bid` gets only the
+cash-outs of positions you back. Any other signer also gets other makers' cash-outs, and a bid on one
+[buys the position](#buy-a-position-another-maker-backs) with that signer's own balance: pass when
+`rfq.maker_id` isn't yours unless you mean to buy ([Cash-outs](#cash-outs)).
 
 <Steps>
   <Step title="Sign in">
@@ -265,6 +272,7 @@ Its bot quotes entries and logs each cash-out RFQ it skips. To buy positions, ca
     const keys = createApiKeyClient(environment, onSession);
     const owner = toTotalisSigner(wallet);
     const quoting = await issueApiKey(keys, owner, { maker: makerId, label: "Quoting bot", preset: "MAKER", expires_in_days: 90 });
+    console.log(quoting.secret); // shown once: store it as TOTALIS_MAKER_KEY, then clear your terminal
     ```
 
     A key stops working at its expiry: rotate it before then ([Manage keys](#manage-keys)). With
@@ -701,8 +709,7 @@ browser step to start, and no partner. The wallet gets a Totalis account of its 
   <Step title="Sign in and finish onboarding">
     Sign in as in [Headless](#headless), step 1. Until Totalis has indexed the new maker, sign-in answers
     `ACCESS_REQUIRED`: retry for up to two minutes. Then follow the remaining headless steps: `waitForMaker`
-    until `READY`, create your keys, fund the maker vault and quote. `examples/onboard.mjs` does all of this
-    in this order, retries included.
+    until `READY`, create your keys, fund the maker vault and quote.
   </Step>
   <Step title="Show it on /mm (optional)">
     Link the maker to your Totalis app account, below, so [/mm](https://app.totalis.trade/mm) shows it.

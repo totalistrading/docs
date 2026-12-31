@@ -10,7 +10,7 @@ sends the command, and follows it until it ends.
 ## Quickstart
 
 ```ts
-import { createTotalis } from "@totalis/hip4-client";
+import { createTotalis, type Leg } from "@totalis/hip4-client";
 import { privateKeyToAccount } from "viem/accounts";
 
 const totalis = createTotalis({
@@ -19,15 +19,19 @@ const totalis = createTotalis({
   signer: privateKeyToAccount(process.env.TOTALIS_WALLET_KEY as `0x${string}`),
 });
 
+// Markets open and close every day: pick one that can be a leg now, with a fresh price on both sides.
+let leg: Leg | undefined;
+for await (const market of totalis.listMarkets({ combo: "OPEN", eligibility: "ENABLED" })) {
+  if (market.sides.every(({ reference }) => reference.availability === "AVAILABLE" && reference.freshness === "FRESH" && reference.chance != null)) {
+    leg = { outcome_id: market.outcome_id, side: "YES" };
+    break;
+  }
+}
+if (leg === undefined) throw new Error("no market can be a leg right now");
+
 await totalis.deposit({ amount: 50_000_000n }); // 50 USDC from the wallet into the vault
 
-const opened = await totalis.openPosition({
-  legs: [
-    { outcome_id: "1209", side: "YES" },
-    { outcome_id: "1344", side: "NO" },
-  ],
-  stake: 25_000_000n, // 25 USDC
-});
+const opened = await totalis.openPosition({ legs: [leg], stake: 25_000_000n }); // 25 USDC
 const operation = opened.operationId ? await totalis.waitForOperation(opened.operationId) : undefined;
 
 if (operation?.status === "COMMITTED") await totalis.cashOut({ positionId: opened.positionId });
@@ -36,6 +40,11 @@ await totalis.withdraw({ destination: "0x222222222222222222222222222222222222222
 
 await totalis.close();
 ```
+
+Never hard-code an `outcome_id`: a market leaves the list once its event starts or resolves, and an RFQ on it is
+refused. Pick legs with `listMarkets` ([Find Combo markets](#find-combo-markets)) before you deposit; a deposit
+stays in the vault, withdrawable, if nothing trades. For a Combo of two or more legs, check
+[Which legs combine](/hyperliquid/guides/trading#which-legs-combine).
 
 `TOTALIS_API_KEY` is a `ttk_` key with the [TAKER preset](#api-keys). The signer must be the
 account's wallet. In a browser, pass `window.ethereum` or a wallet client ([Wallets and partners](/hyperliquid/sdk/wallets)).
@@ -54,11 +63,9 @@ To store each signed message before it is sent, so a reload never signs twice, u
 ## Open a position
 
 ```ts
+// `leg` from listMarkets, as in the quickstart. A Combo adds more, at most one per question.
 const opened = await totalis.openPosition({
-  legs: [
-    { outcome_id: "1209", side: "YES" },
-    { outcome_id: "1344", side: "NO" },
-  ],
+  legs: [leg],
   stake: 25_000_000n, // 25 USDC
 });
 
@@ -434,13 +441,14 @@ const agent = privateKeyToAccount(generatePrivateKey()); // a fresh Hyperliquid 
 await approveHyperliquidAgent(wallet, network, agent.address, "my-bot");
 
 // Then the agent signs orders and cancels.
+const outcomeId = process.env.OUTCOME_ID!; // a current market's outcome_id from List markets, never a fixed ID
 const { signed, answer } = await placeSingle(agent, network, {
-  outcomeId: "1209", side: "YES", buy: true, price: "0.42", shares: 100, tif: "Gtc",
+  outcomeId, side: "YES", buy: true, price: "0.42", shares: 100, tif: "Gtc",
 });
 const cloid = signed.action.orders[0].c; // keep it to find the order if the answer is lost
 
 const status = answer.kind === "unknown" ? await readSingleOrder(network, wallet.address, cloid) : null;
-if (answer.kind === "resting" || status?.status === "open") await cancelSingles(agent, network, [{ outcomeId: "1209", side: "YES", cloid }]);
+if (answer.kind === "resting" || status?.status === "open") await cancelSingles(agent, network, [{ outcomeId, side: "YES", cloid }]);
 ```
 
 | Function | Does |
