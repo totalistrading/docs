@@ -104,25 +104,53 @@ and takers request a new one.
 On mainnet each HIP-4 key is the outcome ID in 32 bytes. Sort only the expected legs by lowercase
 resolver and key. Never reorder the received terms. Reject a missing field or mismatch before signing.
 
+Makers who quote [Polymarket picks](/hyperliquid/guides/polymarket-picks) also pass `listings`: for each
+one, the `market` they priced from [Get Polymarket market](/hyperliquid/api-reference/markets/get-polymarket-market).
+Without its listing, `check_entry` refuses the leg.
+
+When every leg is a Polymarket pick, `check_entry` requires `refund_after` to equal the latest `settles_by`. When a
+Combo also has a Hyperliquid leg, it checks only that `refund_after` is not before any `settles_by`. It has nothing to
+compare the Hyperliquid leg's cutoff with, so the RFQ's own value stands.
+
 ```python
 import time
 from datetime import datetime
 
-def check_entry(d, rfq, offer, entry, payout):
+REPORTED_RESULTS = "0x50f70d1a79c5d510babc201a9864e43efa966884"
+
+def expected_market(outcome, s, listings):
+    if 0 <= int(outcome) < 2**31:
+        return HIP4, f"0x{int(outcome):064x}"
+    listing = next((m for m in listings if m["outcome_id"] == outcome), None)
+    if listing is None or listing["leg"]["resolver"].lower() != REPORTED_RESULTS:
+        raise ValueError("no listing for this Polymarket market")
+    if int(s["refund_after"]) < int(listing["settles_by"]):
+        raise ValueError("refund cutoff is before the listing's settles_by")
+    return REPORTED_RESULTS, listing["leg"]["key"]
+
+def check_cutoff(rfq, listings):
+    ids = {pick["outcome_id"] for pick in rfq["legs"]}
+    if all(int(i) >= 2**31 for i in ids):
+        latest = max(int(m["settles_by"]) for m in listings if m["outcome_id"] in ids)
+        if int(rfq["settlement"]["refund_after"]) != latest:
+            raise ValueError("refund cutoff is not the latest settles_by")
+
+def check_entry(d, rfq, offer, entry, payout, listings=()):
     s = rfq["settlement"]
     markets = {m["outcome_id"]: m for m in s["markets"]}
     expected = []
     for pick in rfq["legs"]:
         outcome = pick["outcome_id"]
         market = markets.pop(outcome)
-        key = f"0x{int(outcome):064x}"
-        if not 0 <= int(outcome) < 2**31 or market["resolver"] != HIP4 or market["key"] != key:
-            raise ValueError("wrong HIP-4 market")
+        resolver, key = expected_market(outcome, s, listings)
+        if market["resolver"] != resolver or market["key"] != key:
+            raise ValueError("wrong market")
         side = {"YES": 0, "NO": 1}[pick["side"]]
-        expected.append({"resolver": HIP4, "key": key, "side": side})
+        expected.append({"resolver": resolver, "key": key, "side": side})
     expected.sort(key=lambda leg: (leg["resolver"], leg["key"]))
     if markets or not expected or len(expected) != len(s["markets"]):
         raise ValueError("settlement must cover each pick once")
+    check_cutoff(rfq, listings)
     if entry["resolver_legs"] != expected:
         raise ValueError("wrong settlement legs")
     if offer["kind"] != "ENTRY" or offer["rfq_id"] != rfq["rfq_id"]:
@@ -191,11 +219,11 @@ The venue can renew the quote with a fresh expiry and salt. Decline a mismatch o
 longer fill. Use your maker token and current quote signer's key.
 
 ```python
-def confirm(d, rfq, maker_id, payout, accepted, token, key):
+def confirm(d, rfq, maker_id, payout, accepted, token, key, listings=()):
     entry = accepted["entry"]
     if entry["maker_id"] != str(maker_id):
         raise ValueError("wrong maker")
-    check_entry(d, rfq, accepted, entry, payout)
+    check_entry(d, rfq, accepted, entry, payout, listings)
     stake = int(entry["stake"])
     if int(rfq["net_stake"]) != stake - stake * entry["taker_fee_bps"] // 10_000:
         raise ValueError("wrong net stake")
