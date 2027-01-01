@@ -1,0 +1,217 @@
+---
+title: 'Quote Polymarket picks'
+sidebarTitle: 'Polymarket picks'
+icon: 'layer-group'
+description: 'RFQs can include Polymarket markets. Skip them with one line, or add one file to your bot to price them.'
+---
+
+The RFQs you already quote can include Polymarket markets, as legs of a Combo or as the only leg. Your key, maker
+vault and confirm flow stay the same, and you don't need a Polymarket account.
+
+A leg is a Polymarket market when its `outcome_id` is `2147483648` (2^31) or above. Today these are full-game spreads
+and totals for NBA and NFL games. A game can have several of each, and new ones can be added until shortly before it
+starts, so look a leg up when its RFQ arrives instead of keeping one list per game.
+
+## Skip them
+
+Put this line first in your RFQ handler, for cash-outs too:
+
+```ts
+if (rfq.legs.some((leg) => Number(leg.outcome_id) >= 2 ** 31)) return;
+```
+
+Without it, a bot that bids on other makers' cash-outs can buy one of these picks.
+
+The line only stops new quotes and bids. If your bot may already have some on these picks, call
+`maker.cancelAllQuotes()` once the line is in. An accept that is already waiting for your answer stays: decline it in
+`lastLook` if you don't want the pick.
+
+## Price them
+
+You need SDK `0.231.0` or later. Older versions refuse to quote these picks.
+
+```bash
+npm install @totalis/hip4-client@latest viem
+npm install -D tsx
+```
+
+Add this file to your bot, or to the [starter bot](https://docs.totalis.trade/hyperliquid/guides/build-with-ai#starter-bot).
+It prices one leg or a Combo, on either or both venues, from the books. It doesn't hedge.
+
+```ts polymarket.mts
+import { createClient, outcomeCoin, unwrap } from "@totalis/hip4-client";
+
+const MAX_SPREAD = 0.05; // refuse a leg with a wider book
+
+type Leg = { readonly outcome_id: string; readonly side: "YES" | "NO" };
+const totalis = createClient("production"); // public reads, no key
+
+async function get<T>(url: string, signal: AbortSignal, post?: object): Promise<T> {
+  const body = post && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(post) };
+  const response = await fetch(url, { signal, ...body });
+  if (!response.ok) throw new Error(`${response.status} from ${url}`);
+  return (await response.json()) as T;
+}
+
+// A leg's game, when it closes (0 if it has), and a Polymarket pick's listing.
+async function lookup({ outcome_id, side }: Leg, signal: AbortSignal) {
+  const read = { params: { path: { outcome_id } }, signal };
+  if (Number(outcome_id) >= 2 ** 31) {
+    const { market: listing } = unwrap(await totalis.GET("/v1/polymarket/markets/{outcome_id}", read));
+    const { game, state, tradable, closes_at } = listing;
+    const closesAt = state === "ACTIVE" && tradable ? Number(closes_at) : 0;
+    return { outcome_id, side, game, notSports: false, closesAt, listing };
+  }
+  const { market } = unwrap(await totalis.GET("/v1/markets/{outcome_id}", read));
+  const { game, category, combo } = market;
+  const closesAt = combo.status === "OPEN" ? Number(combo.closes_at ?? Infinity) : 0;
+  return { outcome_id, side, game, notSports: category !== null && category !== "Sports", closesAt };
+}
+type Pick = Awaited<ReturnType<typeof lookup>>;
+
+// Prices multiply only across different games, or a game and a market that isn't sports.
+const separate = (a: Pick, b: Pick) =>
+  a.game && b.game ? a.game !== b.game : Boolean((a.game && b.notSports) || (b.game && a.notSports));
+
+// The asks, best first. Hyperliquid sends its best price first, and Polymarket sends it last.
+async function book({ outcome_id, side, listing }: Pick, signal: AbortSignal) {
+  type Level = { price?: string; size?: string; px?: string; sz?: string }; // Polymarket's names, then Hyperliquid's
+  let raw: { bids: Level[]; asks: Level[] };
+  if (listing) {
+    const clob = "https://clob.polymarket.com";
+    const token = listing.sides.find((s) => s.side === side)?.clob_token_id;
+    const [market, clobBook] = await Promise.all([
+      get<{ accepting_orders: boolean }>(`${clob}/markets/${listing.polymarket.condition_id}`, signal),
+      get<typeof raw>(`${clob}/book?token_id=${token}`, signal),
+    ]);
+    if (!market.accepting_orders) throw new Error(`${outcome_id} is paused`);
+    raw = clobBook;
+  } else {
+    const { levels: [bids, asks] } = await get<{ levels: [Level[], Level[]] }>(
+      "https://api.hyperliquid.xyz/info", signal, { type: "l2Book", coin: outcomeCoin(outcome_id, side) });
+    raw = { bids, asks };
+  }
+  const asks = raw.asks.map((l) => ({ price: Number(l.price ?? l.px), size: Number(l.size ?? l.sz) }));
+  asks.sort((a, b) => a.price - b.price);
+  const best = asks[0]?.price ?? 1;
+  const bid = Math.max(...raw.bids.map((l) => Number(l.price ?? l.px))); // -Infinity without bids
+  if (best - bid > MAX_SPREAD) throw new Error(`${outcome_id} has a wide or empty book`);
+  return { best, asks };
+}
+
+// The average price of buying `shares` from the book.
+function cost(asks: readonly { price: number; size: number }[], shares: number) {
+  let left = shares, paid = 0;
+  for (const { price, size } of asks) {
+    const take = Math.min(left, size);
+    paid += take * price;
+    left -= take;
+    if (left <= 0) return paid / shares;
+  }
+  throw new Error("not enough depth");
+}
+
+// The payout to quote on a net stake, `edge` below fair, in atomic USDC. Throws when you shouldn't quote.
+export async function priceCombo(legs: readonly Leg[], netStake: bigint, edge: number, signal: AbortSignal) {
+  const picks = await Promise.all(legs.map((leg) => lookup(leg, signal)));
+  if (picks.some((a, i) => picks.slice(i + 1).some((b) => !separate(a, b)))) throw new Error("legs may move together");
+  const books = await Promise.all(picks.map((pick) => book(pick, signal)));
+  const closed = picks.find(({ closesAt }) => closesAt * 1000 <= Date.now()); // after books load
+  if (closed) throw new Error(`${closed.outcome_id} is closed or paused`);
+  const shares = Number(netStake) / 1e6 / books.reduce((product, { best }) => product * best, 1); // the payout in USDC
+  const chance = books.reduce((product, { asks }) => product * cost(asks, shares), 1);
+  const payout = BigInt(Math.floor((Number(netStake) / chance) * (1 - edge)));
+  return { payout, listings: picks.flatMap(({ listing }) => listing ?? []) };
+}
+
+// Dry run, for a 10 USDC net stake and a 5% edge. No key, nothing sent.
+if (process.argv[1]?.endsWith("polymarket.mts")) {
+  const legs = process.argv.slice(2).map((pick): Leg => {
+    const [outcome_id = "", side] = pick.split(":");
+    if (side !== "YES" && side !== "NO") throw new Error(`${pick} must end in :YES or :NO`);
+    return { outcome_id, side };
+  });
+  const { payout } = await priceCombo(legs, 10_000_000n, 0.05, AbortSignal.timeout(5_000));
+  console.log(`10 USDC pays ${Number(payout) / 1e6} USDC, before the profit fee`);
+}
+```
+
+Try it on two open markets from different games. `YES` is Polymarket's first outcome, which can be a team or Over:
+
+```bash
+curl -s "https://hip4-api.totalis.trade/v1/polymarket/markets?limit=200" |
+  jq -r '.items[] | select(.tradable) | "\(.outcome_id) \(.title) \(.sides | map("\(.side)=\(.label)") | join(" "))"'
+npx tsx polymarket.mts FIRST_ID:YES SECOND_ID:YES
+```
+
+## Plug it in
+
+In the starter bot, replace the functions `quoteEntry` and `stillGood` with this:
+
+```ts
+import { priceCombo } from "./polymarket.mts";
+
+async function quoteEntry(rfq: EntryRfq) {
+  if (rfq.net_stake === undefined) return;
+  const netStake = BigInt(rfq.net_stake);
+  if (netStake > MAX_NET_STAKE) return;
+  const { payout, listings } = await priceCombo(rfq.legs, netStake, EDGE, AbortSignal.timeout(5_000));
+  if (payout <= BigInt(rfq.stake) || payout - netStake > quotable) return;
+  await maker.quote(rfq, { payout, listings });
+}
+
+// true confirms, and false declines. Any error declines, because no answer is a missed confirm.
+async function stillGood(acceptance: MakerAcceptance): Promise<boolean> {
+  if (acceptance.kind !== "ENTRY") return false;
+  const { legs, stake, payout, taker_fee_bps } = acceptance.entry;
+  const netStake = BigInt(stake) - (BigInt(stake) * BigInt(taker_fee_bps)) / 10_000n;
+  const risk = BigInt(payout) - netStake;
+  const fresh = await priceCombo(legs, netStake, EDGE / 2, AbortSignal.timeout(1_000)).catch(() => undefined);
+  if (fresh === undefined || fresh.payout < BigInt(payout) || risk > quotable) return false; // under half your edge is left
+  quotable -= risk; // until the next capital read counts this fill
+  return true;
+}
+```
+
+In your own bot, pass `listings` to `maker.quote` the same way. `lastLook` must return `"CONFIRM"` only when a fresh
+payout still covers the accepted one, and `"DECLINE"` otherwise, errors included. A missed answer withdraws your earlier
+quotes, except ones still waiting for your answer.
+
+The starter bot quotes each RFQ once. Before you quote size, add repricing: call `maker.quote` again when the price
+changes, and `maker.cancelQuote` when `priceCombo` throws. Limit `payout - net stake`, not only the stake: two legs at
+0.10 turn 10 USDC into 950.
+
+Without the SDK, [sign in Python](https://docs.totalis.trade/hyperliquid/signing-without-sdk#confirm-as-a-maker).
+
+## What costs money
+
+- **No limit per game.** A game can have several spreads and totals, so separate RFQs can add up to one large bet on the
+  same result. Totalis doesn't cap this for you, and neither does the module. Add up what you could lose by `game`.
+- **Legs that move together.** Multiplying prices is only right when the legs are unrelated. Two legs on one game share
+  its score, so the product can be far from the real chance. Totalis refuses Combos where one pick already covers another,
+  such as Hawks to win with Hawks -4.5, or where the picks can't all win. Other pairs from one game still reach you, such
+  as Hawks -4.5 with the over. The module passes on them: it compares `game`, the same on both venues. A sports pick
+  without one could be on any game. To price them yourself, start from how the game's markets relate, by any of its IDs:
+  `https://hip4-api.totalis.trade/v1/market-relationships?outcome_id=ID`.
+- **Judging a book by its `timestamp`.** On open markets we have read books with a `timestamp` 14 minutes old. Time your
+  own read instead.
+- **Trusting `tradable` alone.** It can trail Polymarket by up to a minute when trading stops, and by about five minutes
+  when a result is proposed. Polymarket's `accepting_orders` is live, but stays `true` after a result is proposed. The
+  module checks both.
+- **Polymarket's taker fee.** If you hedge by taking its asks, a share costs `0.05 * price * (1 - price)` more than the
+  book shows ([Fees](https://docs.polymarket.com/trading/fees)). On two legs near 0.50 that uses up a 5% edge.
+
+## How they settle
+
+Totalis posts Polymarket's result on HyperEVM, and you rely on Totalis to post the right one. The result becomes final
+at the listing's `final_at` (`GET /v1/polymarket/markets/{outcome_id}`), 15 minutes after the post today. That wait can
+change, and Totalis can block a wrong post, which sets `final_at` to `null`.
+
+A result can be a fraction, which multiplies the Combo's payout. Each market's `rules` say what a cancelled or postponed
+game pays.
+
+Only results the vault recorded by the RFQ's `settlement.refund_after` count. A Combo still undecided then is
+[refunded](https://docs.totalis.trade/hyperliquid/guides/trading#cancelled-voided-or-tied-markets), for the net stake or
+less, unless a leg lost. A `VOID` leg can refund it earlier, once the other legs resolve. With only Polymarket legs,
+`refund_after` is the latest `settles_by`: for these game lines, 14 days after the decision time or Polymarket's end
+date, whichever is later. A Hyperliquid leg usually makes it months.

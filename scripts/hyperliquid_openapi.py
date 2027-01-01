@@ -46,6 +46,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ("GET /v1/markets", "List markets", "Markets"),
             ("GET /v1/discovery", "List questions", "Markets"),
             ("GET /v1/markets/{outcome_id}", "Get market", "Markets"),
+            ("GET /v1/polymarket/markets", "List Polymarket markets", "Markets"),
+            ("GET /v1/polymarket/markets/{outcome_id}", "Get Polymarket market", "Markets"),
             ("GET /v1/polymarket/wording", "Get Polymarket wording", "Markets"),
             ("GET /v1/markets/{outcome_id}/trades", "List market trades", "Markets"),
             ("GET /v1/market-display", "Get market display", "Markets"),

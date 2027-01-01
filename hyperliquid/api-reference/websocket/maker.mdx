@@ -65,22 +65,27 @@ A key receives only the frames its scopes allow:
     "cursor": { "stream_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a60", "generation_id": "0199a1c2-3b4d-7e5f-8a6b-1c2d3e4f5a61", "sequence": "184244" },
     "event_id": "0199a1c9-4e55-7071-9c64-9f10cbde0005",
     "event_type": "QUOTE_ACCEPTED",
-    "occurred_at": "2026-09-26T20:00:06.101Z",
+    "occurred_at": "2026-12-18T20:57:30.101Z",
     "payload": {
-      "quote_id": "0x2b7c9d1e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+      "quote_id": "0xfb2c3bb22d510857cffa93ed1e4cd86a4377f793aa02235a079e03b2628e79c8",
       "rfq_id": "0199a1c9-0a11-7c3e-9f20-5b7d8e9fa001",
       "kind": "ENTRY",
-      "deadline": "2026-09-26T20:00:08.101Z",
+      "deadline": "2026-12-18T20:57:32.101Z",
       "entry": {
-        "maker_id": "3",
-        "legs": [{ "outcome_id": "1209", "side": "YES" }],
+        "maker_id": "7",
+        "legs": [{ "outcome_id": "1209", "side": "YES" }, { "outcome_id": "1215", "side": "NO" }],
+        "resolver_legs": [
+          { "resolver": "0xab4b01d1349e3adac5df73c685cd4e3988a28da2", "key": "0x00000000000000000000000000000000000000000000000000000000000004b9", "side": 0 },
+          { "resolver": "0xab4b01d1349e3adac5df73c685cd4e3988a28da2", "key": "0x00000000000000000000000000000000000000000000000000000000000004bf", "side": 1 }
+        ],
         "stake": "25000000",
-        "payout": "61000000",
+        "payout": "98500000",
         "fee_bps": 100,
         "taker_fee_bps": 150,
         "taker": "0x1111111111111111111111111111111111111111",
-        "expiry": "1790452825",
-        "salt": "73100245913027741890236401853207113049"
+        "expiry": "1797627475",
+        "refund_after": "1805403475",
+        "salt": "48151623429108"
       }
     }
   }
@@ -89,7 +94,7 @@ A key receives only the frames its scopes allow:
 
 | `event_type` | When | `payload` |
 | --- | --- | --- |
-| `RFQ_CREATED` | An RFQ opened | Entry: `rfq_id`, `kind: ENTRY`, `taker`, `stake`, `legs`, `created_at`, `expires_at`. Cash-out: `rfq_id`, `kind: CASHOUT`, `position_id`, `taker` (the position's owner), `maker_id` (the maker that backs it), `net_stake`, `payout`, `legs`, `created_at`, `expires_at`. It carries no chain state: read the legs' state yourself. What the cash-out fields mean is on [Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out). You receive the cash-outs of positions you back. Unless your quote signer is an embedded Totalis app wallet, you also receive other makers' [cash-outs](/hyperliquid/guides/market-making#cash-outs). A withdraw-only owner's cash-out still reaches you, but only its backing maker can buy it back. |
+| `RFQ_CREATED` | An RFQ opened | Entry: `rfq_id`, `kind: ENTRY`, `taker`, `stake`, `net_stake`, `legs`, `settlement` (`markets`, `refund_after`, `fee_bps`, `taker_fee_bps`), `created_at`, `expires_at`. Cash-out: `rfq_id`, `kind: CASHOUT`, `position_id`, `taker` (the position's owner), `maker_id` (the maker that backs it), `net_stake`, `payout`, `legs`, `resolver_legs`, `created_at`, `expires_at`. It carries no chain state: read the legs' state yourself. What the cash-out fields mean is on [Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out). You receive the cash-outs of positions you back. Unless your quote signer is an embedded Totalis app wallet, you also receive other makers' [cash-outs](/hyperliquid/guides/market-making#cash-outs). A withdraw-only owner's cash-out still reaches you, but only its backing maker can buy it back. |
 | `RFQ_ACCEPTED` | The winning maker confirmed a taker's acceptance on the RFQ, yours or another maker's. Stop quoting it. | `rfq_id`, `status`, `reason`, `created_at`, `expires_at`. An entry RFQ also carries `accepted_payout`: the accepted quote's gross payout in atomic USDC (6 decimals). It never says which maker quoted it. |
 | `RFQ_CANCELLED`, `RFQ_FAILED`, `RFQ_DECLINED` | An RFQ ended. Stop quoting it. `RFQ_CANCELLED` covers, among other closes, a taker who cancelled, a taker whose stream dropped (the RFQ closes a while after the disconnect, not at once: [Limits](/hyperliquid/limits-and-fees#rfqs-and-quotes)), a cash-out whose position moved on, and a paused Polymarket leg. `RFQ_DECLINED` appears only on older RFQs: to pass on an RFQ, send nothing. | `rfq_id`, `status`, `reason`, `created_at`, `expires_at` |
 | `QUOTE_ACCEPTED` | A taker accepted your quote | `quote_id`, `rfq_id`, `kind` (`ENTRY`, `SELL_BACK` or `TRANSFER`), `deadline`, and one terms object: `entry`, `sell_back` or `transfer`, per `kind`. Answer with [Confirm quote](/hyperliquid/api-reference/quotes/confirm-quote) before `deadline`. |

@@ -32,6 +32,7 @@ const maker = createMaker({
 
 maker.onRfq(
   async (rfq) => {
+    if (rfq.legs.some((leg) => Number(leg.outcome_id) >= 2 ** 31)) return; // skip Polymarket picks
     if (rfq.kind === "ENTRY") {
       if (rfq.net_stake === undefined) return;
       await maker.quote(rfq, { payout: (BigInt(rfq.net_stake) * 18n) / 10n }); // placeholder price
@@ -42,7 +43,7 @@ maker.onRfq(
     const price = await cashoutPrice(rfq, position);
     if (price !== undefined) await maker.bid(rfq, { price, legState: position.legState });
   },
-  (error) => console.error(error),
+  (error) => console.error(String(error)),
 );
 
 process.once("SIGINT", async () => {
@@ -56,7 +57,8 @@ process.once("SIGINT", async () => {
 ```
 
 The SDK confirms every accept of a price this bot published. The entry price is a placeholder
-([Price entries](/hyperliquid/guides/market-making#price-entries)). The bot bids on no cash-out until you write
+([Price entries](/hyperliquid/guides/market-making#price-entries)). The bot skips
+[Polymarket picks](/hyperliquid/guides/polymarket-picks). The bot bids on no cash-out until you write
 `cashoutPrice` ([Price a cash-out](/hyperliquid/guides/market-making#price-a-cash-out)). `legState` is explained
 under `bid`, below.
 
@@ -81,6 +83,8 @@ Runs `handler` once per open RFQ per subscription, from the initial HTTP read an
 Publishes your payout on an entry RFQ and returns `{ quoteId }`. It replaces your previous quote on that RFQ.
 Price from `rfq.net_stake` and the fees in `rfq.settlement`. Pass the full RFQ so the SDK can check the
 resolver legs, fees and refund cutoff when it confirms.
+For each [Polymarket pick](/hyperliquid/guides/polymarket-picks) in the RFQ, also pass its market in `listings`:
+`quote(rfq, { payout, listings })`. It throws when one is missing, or when you pass one the RFQ doesn't have.
 Totalis renews the quote while it stands, giving it a new ID each time. `cancelQuote` with any of them cancels it
 ([Quoting rules](/hyperliquid/guides/market-making#quoting-rules)).
 
@@ -167,7 +171,7 @@ because the price moved, pass `lastLook`:
 const maker = createMaker({
   // ...
   lastLook: async (acceptance) => ((await stillGood(acceptance)) ? "CONFIRM" : "DECLINE"),
-  onConfirmError: (error, acceptance) => console.error(acceptance?.quote_id, error),
+  onConfirmError: (error, acceptance) => console.error(acceptance?.quote_id, String(error)),
 });
 ```
 
